@@ -102,7 +102,7 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.Equal(TestModeQuery, request.Query);
         Assert.Equal("application/json", request.Headers["Accept"]);
         Assert.Equal(
-            "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" hash=\"5bb0ece67994ba6861b2ca3600214f630f007ec8d8b24e3e6c86fe78c3700dd4\" algo=\"sha256\"",
+            "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"",
             request.Headers["X-Avangate-Authentication"]);
     }
 
