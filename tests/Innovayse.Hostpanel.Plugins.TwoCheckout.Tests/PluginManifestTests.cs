@@ -8,6 +8,7 @@ using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Configuration;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests;
@@ -15,10 +16,17 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests;
 /// <summary>The shipped <c>plugin.json</c>: it must read as the SDK's manifest and agree with the code.</summary>
 public sealed class PluginManifestTests
 {
-    /// <summary>The SHA-256 of the official logo shapes, each as <c>fill|path data</c>, joined by a line feed, in file order.</summary>
+    /// <summary>
+    /// The SHA-256 of the official logo shapes, each as <c>fill|path data</c>, joined by a line feed, in file order.
+    /// </summary>
     private const string OfficialLogoShapesDigest = "4ce0e129e1096709411a659625f44636a788df01372208d0e734f108750c2fb1";
 
-    /// <summary>Reads the manifest the way the SDK types describe it: camelCase names, enum names in any case.</summary>
+    /// <summary>The languages the manifest carries texts in.</summary>
+    private static readonly string[] Languages = ["en", "hy", "ru"];
+
+    /// <summary>
+    /// Reads the manifest the way the SDK types describe it: camelCase names, enum names in any case.
+    /// </summary>
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
@@ -28,10 +36,13 @@ public sealed class PluginManifestTests
     /// <returns>The manifest.</returns>
     private static PluginManifest Load()
     {
-        return JsonSerializer.Deserialize<PluginManifest>(PluginFiles.ReadManifestText(), Options)!;
+        return JsonSerializer.Deserialize<PluginManifest>(PluginFiles.ReadManifestText(), Options)
+            ?? throw new InvalidOperationException("plugin.json is empty.");
     }
 
-    /// <summary>The manifest declares version 2, a payment plugin, and the id the code reads its settings under.</summary>
+    /// <summary>
+    /// The manifest declares version 2, a payment plugin, and the id the code reads its settings under.
+    /// </summary>
     [Fact]
     public void Manifest_DeclaresAV2PaymentPlugin()
     {
@@ -45,7 +56,10 @@ public sealed class PluginManifestTests
         Assert.True(manifest.ShowInIntegrations);
     }
 
-    /// <summary>The plugin declares no capability and no route: settlement is the host polling the status, so there is nothing to forward.</summary>
+    /// <summary>
+    /// The plugin declares no capability, no route and no external origin: settlement is the host polling the status,
+    /// so there is nothing to forward.
+    /// </summary>
     [Fact]
     public void Manifest_DeclaresNoCapabilitiesOrRoutes()
     {
@@ -58,7 +72,9 @@ public sealed class PluginManifestTests
         Assert.Empty(manifest.ExternalOrigins);
     }
 
-    /// <summary>The gateway does not claim the cancel capability: a link nobody pays creates no order and needs no call.</summary>
+    /// <summary>
+    /// The gateway does not claim the cancel capability: a link nobody pays creates no order and needs no call.
+    /// </summary>
     [Fact]
     public void Gateway_IsNotAPaymentCancelPlugin()
     {
@@ -69,9 +85,10 @@ public sealed class PluginManifestTests
     [Fact]
     public void Plugin_IsBuiltAgainstSdkThree()
     {
-        var sdk = typeof(TwoCheckoutPaymentGateway).Assembly.GetReferencedAssemblies().Single(name => name.Name == "Hostpanel.Sdk");
+        var references = typeof(TwoCheckoutPaymentGateway).Assembly.GetReferencedAssemblies();
+        var sdk = references.Single(name => name.Name == "Hostpanel.Sdk");
 
-        Assert.Equal(3, sdk.Version!.Major);
+        Assert.Equal(3, sdk.Version?.Major);
     }
 
     /// <summary>The entry point names the gateway class, and that class implements the payment contract.</summary>
@@ -90,12 +107,18 @@ public sealed class PluginManifestTests
     [Fact]
     public void Manifest_VersionMatchesTheAssembly()
     {
-        var assemblyVersion = typeof(TwoCheckoutPaymentGateway).Assembly.GetName().Version!;
+        var assemblyVersion = typeof(TwoCheckoutPaymentGateway).Assembly.GetName().Version
+            ?? throw new InvalidOperationException("The assembly has no version.");
 
-        Assert.Equal(Version.Parse(Load().Version), new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build));
+        var expected = new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build);
+
+        Assert.Equal(Version.Parse(Load().Version), expected);
     }
 
-    /// <summary>The settings are typed: the two secrets are secrets, the merchant code and the refund reason are text, the mode and the currency are selects, and the required ones are marked.</summary>
+    /// <summary>
+    /// The settings are typed: the two secrets are secrets, the merchant code and the refund reason are text, the
+    /// released refund ids are a text area, the mode and the currency are selects, and the required ones are marked.
+    /// </summary>
     [Fact]
     public void Manifest_DeclaresTypedSettings()
     {
@@ -109,6 +132,8 @@ public sealed class PluginManifestTests
         Assert.True(settings[TwoCheckoutConfigKeys.MerchantCode].Required);
         Assert.Equal(PluginSettingType.Text, settings[TwoCheckoutConfigKeys.RefundReason].Type);
         Assert.False(settings[TwoCheckoutConfigKeys.RefundReason].Required);
+        Assert.Equal(PluginSettingType.Textarea, settings[TwoCheckoutConfigKeys.RefundReleaseIds].Type);
+        Assert.False(settings[TwoCheckoutConfigKeys.RefundReleaseIds].Required);
 
         var mode = settings[TwoCheckoutConfigKeys.Mode];
         Assert.Equal(PluginSettingType.Select, mode.Type);
@@ -132,6 +157,7 @@ public sealed class PluginManifestTests
             TwoCheckoutConfigKeys.SecretKey,
             TwoCheckoutConfigKeys.Currency,
             TwoCheckoutConfigKeys.RefundReason,
+            TwoCheckoutConfigKeys.RefundReleaseIds,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(read, declared);
@@ -141,10 +167,13 @@ public sealed class PluginManifestTests
     [Fact]
     public void Manifest_CurrencySelect_OffersExactlyTheCurrenciesTheCodeChargesIn()
     {
-        var offered = Load().GetSettings().Single(s => s.Key == TwoCheckoutConfigKeys.Currency).Options.Select(o => o.Value).OrderBy(v => v, StringComparer.Ordinal).ToList();
+        var currency = Load().GetSettings().Single(s => s.Key == TwoCheckoutConfigKeys.Currency);
+
+        var offered = currency.Options.Select(o => o.Value).OrderBy(v => v, StringComparer.Ordinal).ToList();
+        var known = TwoCheckoutCurrencies.All.Select(c => c.Alpha).OrderBy(code => code, StringComparer.Ordinal);
 
         Assert.NotEmpty(offered);
-        Assert.Equal(KnownCurrencies.All().Select(currency => currency.Alpha).OrderBy(code => code, StringComparer.Ordinal).ToList(), offered);
+        Assert.Equal(known, offered);
     }
 
     /// <summary>The select defaults are real options.</summary>
@@ -157,19 +186,45 @@ public sealed class PluginManifestTests
         }
     }
 
+    /// <summary>
+    /// The labels of the mode options are text keys with a sentence in every language, so the admin sees them
+    /// in their own language.
+    /// </summary>
+    [Fact]
+    public void Manifest_ModeOptionLabels_AreLocalisedInEveryLanguage()
+    {
+        var manifest = Load();
+        var mode = manifest.GetSettings().Single(s => s.Key == TwoCheckoutConfigKeys.Mode);
+
+        Assert.All(
+            mode.Options,
+            option => Assert.StartsWith("setting.mode.option.", option.Label, StringComparison.Ordinal));
+        foreach (var language in Languages)
+        {
+            var texts = manifest.Locales[language];
+            foreach (var option in mode.Options)
+            {
+                Assert.True(texts.ContainsKey(option.Label), $"{language} has no text for {option.Label}.");
+                Assert.False(string.IsNullOrWhiteSpace(texts[option.Label]));
+                Assert.NotEqual(option.Label, texts[option.Label]);
+            }
+        }
+    }
+
     /// <summary>English, Russian and Armenian define the same keys, none of them empty.</summary>
     [Fact]
     public void Manifest_DefinesTheSameTextKeysInEveryLanguage()
     {
         var locales = Load().Locales;
 
-        Assert.Equal(new[] { "en", "hy", "ru" }, locales.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(Languages, locales.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        var english = locales["en"].Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
         foreach (var (name, texts) in locales)
         {
-            Assert.Equal(
-                locales["en"].Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray(),
-                texts.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
-            Assert.All(texts.Values, text => Assert.False(string.IsNullOrWhiteSpace(text), $"A text of locale {name} is empty."));
+            Assert.Equal(english, texts.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+            Assert.All(
+                texts.Values,
+                text => Assert.False(string.IsNullOrWhiteSpace(text), $"A text of locale {name} is empty."));
         }
     }
 
@@ -188,8 +243,9 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The icon is 2Checkout's official logo: the fill and the path data of every shape hash to the value taken from the stacked
-    /// logo file the 2Checkout documentation site publishes (the source named in the readme), so an edit or a redraw fails here.
+    /// The icon is 2Checkout's official logo: the fill and the path data of every shape hash to the value taken from
+    /// the stacked logo file the 2Checkout documentation site publishes (the source named in the readme), so an edit
+    /// or a redraw fails here.
     /// </summary>
     [Fact]
     public void Manifest_IconUsesTheOfficialLogoShapes()
@@ -200,7 +256,8 @@ public sealed class PluginManifestTests
             .Select(e => (string?)e.Attribute("fill") + "|" + (string?)e.Attribute("d"))
             .ToList();
 
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", shapes)))).ToLowerInvariant();
+        var bytes = Encoding.UTF8.GetBytes(string.Join("\n", shapes));
+        var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
         Assert.Equal(OfficialLogoShapesDigest, digest);
     }
@@ -213,34 +270,42 @@ public sealed class PluginManifestTests
     public void Manifest_IconIsAPlainSvgInsideThePackage()
     {
         using var manifest = PluginFiles.ReadManifest();
-        var icon = manifest.RootElement.GetProperty("icon").GetString();
+        var icon = manifest.RootElement.GetProperty("icon").GetString() ?? string.Empty;
 
         Assert.Equal("assets/icon.svg", icon);
-        Assert.Matches("^#[0-9a-fA-F]{6}$", manifest.RootElement.GetProperty("color").GetString());
+        Assert.Matches("^#[0-9a-fA-F]{6}$", manifest.RootElement.GetProperty("color").GetString() ?? string.Empty);
 
-        var path = Path.Combine(AppContext.BaseDirectory, icon!);
+        var path = Path.Combine(AppContext.BaseDirectory, icon);
         Assert.True(File.Exists(path), "The icon named by plugin.json must ship beside the manifest.");
 
         // XDocument.Load refuses a DTD by default, so an entity cannot pull in anything external.
-        var root = XDocument.Load(path).Root!;
+        var root = XDocument.Load(path).Root ?? throw new InvalidOperationException("The icon has no root.");
         Assert.Equal("svg", root.Name.LocalName);
         Assert.Equal("http://www.w3.org/2000/svg", root.Name.NamespaceName);
 
-        var forbidden = new[] { "script", "foreignObject", "iframe", "object", "embed", "image", "a", "animate", "set" };
+        var forbidden = new[]
+        {
+            "script", "foreignObject", "iframe", "object", "embed", "image", "a", "animate", "set",
+        };
         foreach (var element in root.DescendantsAndSelf())
         {
             Assert.DoesNotContain(element.Name.LocalName, forbidden);
 
             foreach (var attribute in element.Attributes())
             {
-                Assert.False(attribute.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase), $"Event handler {attribute.Name.LocalName} is not allowed.");
+                var name = attribute.Name.LocalName;
+                Assert.False(
+                    name.StartsWith("on", StringComparison.OrdinalIgnoreCase),
+                    $"Event handler {name} is not allowed.");
 
-                if (attribute.Name.LocalName.Equals("href", StringComparison.OrdinalIgnoreCase))
+                if (name.Equals("href", StringComparison.OrdinalIgnoreCase))
                 {
                     Assert.StartsWith("#", attribute.Value);
                 }
 
-                if (attribute.Name.LocalName != "xmlns" && attribute.Name.NamespaceName != "http://www.w3.org/2000/xmlns/")
+                var isNamespaceDeclaration = name == "xmlns"
+                    || attribute.Name.NamespaceName == "http://www.w3.org/2000/xmlns/";
+                if (!isNamespaceDeclaration)
                 {
                     Assert.DoesNotContain("javascript:", attribute.Value, StringComparison.OrdinalIgnoreCase);
                     Assert.DoesNotContain("http:", attribute.Value, StringComparison.OrdinalIgnoreCase);

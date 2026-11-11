@@ -5,7 +5,9 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application;
 
-/// <summary>How the gateway reads its settings: defaults, trimming, refusals, and that no refusal repeats a secret.</summary>
+/// <summary>
+/// How the gateway reads its settings: defaults, trimming, refusals, and that no refusal repeats a secret.
+/// </summary>
 public sealed class TwoCheckoutConfigurationTests
 {
     /// <summary>Builds a harness with some settings replaced.</summary>
@@ -48,7 +50,9 @@ public sealed class TwoCheckoutConfigurationTests
     [Fact]
     public void CurrencyCode_UnknownCurrency_Throws()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => With(TwoCheckoutConfigKeys.Currency, "XXX").Gateway.CurrencyCode);
+        var gateway = With(TwoCheckoutConfigKeys.Currency, "XXX").Gateway;
+
+        var ex = Assert.Throws<InvalidOperationException>(() => gateway.CurrencyCode);
 
         Assert.Contains("XXX", ex.Message, StringComparison.Ordinal);
     }
@@ -75,7 +79,9 @@ public sealed class TwoCheckoutConfigurationTests
     {
         var harness = With(TwoCheckoutConfigKeys.Mode, mode);
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(
+            TwoCheckoutSamples.Instruction(),
+            CancellationToken.None);
 
         Assert.Contains("&test=1&", session.RedirectUrl, StringComparison.Ordinal);
     }
@@ -84,12 +90,17 @@ public sealed class TwoCheckoutConfigurationTests
     [Fact]
     public async Task Mode_Live_PlacesRealOrders()
     {
-        var session = await With(TwoCheckoutConfigKeys.Mode, "live").Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
+        var gateway = With(TwoCheckoutConfigKeys.Mode, "live").Gateway;
+
+        var session = await gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
 
         Assert.DoesNotContain("test=1", session.RedirectUrl, StringComparison.Ordinal);
     }
 
-    /// <summary>A mode other than test or live is refused, so a typo cannot reach real money, and the refusal names the setting.</summary>
+    /// <summary>
+    /// A mode other than test or live is refused, so a typo cannot reach real money, and the refusal names
+    /// the setting.
+    /// </summary>
     [Fact]
     public async Task Mode_Unknown_Throws()
     {
@@ -100,7 +111,9 @@ public sealed class TwoCheckoutConfigurationTests
         Assert.Contains(TwoCheckoutConfigKeys.Mode, ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A missing merchant code or buy link secret word stops the link from being made and names the setting.</summary>
+    /// <summary>
+    /// A missing merchant code or buy link secret word stops the link from being made and names the setting.
+    /// </summary>
     /// <param name="key">The setting that is missing.</param>
     [Theory]
     [InlineData(TwoCheckoutConfigKeys.MerchantCode)]
@@ -114,7 +127,9 @@ public sealed class TwoCheckoutConfigurationTests
         Assert.Contains(key, ex.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A missing merchant code or secret key stops a status read before any call and names the setting.</summary>
+    /// <summary>
+    /// A missing merchant code or secret key stops a status read before any call and names the setting.
+    /// </summary>
     /// <param name="key">The setting that is missing.</param>
     [Theory]
     [InlineData(TwoCheckoutConfigKeys.MerchantCode)]
@@ -151,11 +166,13 @@ public sealed class TwoCheckoutConfigurationTests
     public async Task MerchantCode_IsTrimmed()
     {
         var harness = With(TwoCheckoutConfigKeys.MerchantCode, "  TESTMERCH  ");
-        harness.Handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, TwoCheckoutSamples.List());
+        var answer = TwoCheckoutSamples.List();
+        harness.Handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, answer);
 
         await harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, CancellationToken.None);
 
-        Assert.Contains("code=\"TESTMERCH\"", harness.Handler.Requests.Single().Headers["X-Avangate-Authentication"], StringComparison.Ordinal);
+        var header = harness.Handler.Requests.Single().Headers["X-Avangate-Authentication"];
+        Assert.Contains("code=\"TESTMERCH\"", header, StringComparison.Ordinal);
     }
 
     /// <summary>No refusal of a setting repeats a secret.</summary>

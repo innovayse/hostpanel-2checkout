@@ -4,7 +4,9 @@ using Microsoft.Extensions.Configuration;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
-/// <summary>A gateway wired to the fake 2Checkout, a fake store and a fixed clock, with test mode settings, ready for one test.</summary>
+/// <summary>
+/// A gateway wired to the fake 2Checkout, a fake store and a fixed clock, with test mode settings, ready for one test.
+/// </summary>
 internal sealed class GatewayHarness
 {
     /// <summary>The merchant code every harness is configured with.</summary>
@@ -37,7 +39,8 @@ internal sealed class GatewayHarness
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        Gateway = new TwoCheckoutPaymentGateway(configuration, Logger, new HttpClient(Handler), Store, new FixedTimeProvider(Now));
+        var clock = new FixedTimeProvider(Now);
+        Gateway = new TwoCheckoutPaymentGateway(configuration, Logger, new HttpClient(Handler), Store, clock);
     }
 
     /// <summary>Gets the fake 2Checkout the gateway talks to.</summary>

@@ -1,13 +1,17 @@
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
-/// <summary>The currencies this plugin charges in, with the decimal places of each, which the amount conversion needs.</summary>
+/// <summary>
+/// The currencies this plugin charges in, with the decimal places of each, which the amount conversion needs.
+/// </summary>
 internal static class TwoCheckoutCurrencies
 {
     /// <summary>The decimal places of every currency except the ones listed with none.</summary>
     private const int CommonExponent = 2;
 
-    /// <summary>The currencies offered in the <c>currency</c> setting.</summary>
-    private static readonly TwoCheckoutCurrency[] Supported =
+    /// <summary>
+    /// Gets every currency the <c>currency</c> setting offers, in the order of their alphabetic codes.
+    /// </summary>
+    public static IReadOnlyList<TwoCheckoutCurrency> All { get; } =
     [
         new("AED", "784", CommonExponent),
         new("AUD", "036", CommonExponent),
@@ -46,6 +50,6 @@ internal static class TwoCheckoutCurrencies
     /// <returns>The currency, or <see langword="null"/> when this plugin does not charge in it.</returns>
     public static TwoCheckoutCurrency? FromAlpha(string? alpha)
     {
-        return Supported.FirstOrDefault(c => string.Equals(c.Alpha, alpha, StringComparison.OrdinalIgnoreCase));
+        return All.FirstOrDefault(c => string.Equals(c.Alpha, alpha, StringComparison.OrdinalIgnoreCase));
     }
 }

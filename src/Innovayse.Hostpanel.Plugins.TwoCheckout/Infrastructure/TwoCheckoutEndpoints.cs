@@ -3,7 +3,9 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 
-/// <summary>The 2Checkout REST API 6.0 endpoints this plugin calls, from the Order and Refunds documentation.</summary>
+/// <summary>
+/// The 2Checkout REST API 6.0 endpoints this plugin calls, from the Order and Refunds documentation.
+/// </summary>
 internal static class TwoCheckoutEndpoints
 {
     /// <summary>The address of the REST API; one host serves test and real orders alike.</summary>
@@ -13,9 +15,11 @@ internal static class TwoCheckoutEndpoints
     public const string Orders = "/orders/";
 
     /// <summary>
-    /// How many days back the search looks. The search returns only the last seven days unless a start date is given, and a
-    /// payer may pay a buy link well after it was created. Refunds are accepted for three months after the order, so a
-    /// payment older than that is no longer one this plugin acts on.
+    /// How many days back the search looks. An assumption, not a documented limit. The orders search page,
+    /// <c>docs.2checkout.com/api-reference/reference/order</c>, says the search returns only the last seven days
+    /// unless a start date is given. The page "Refunding an order", under the use cases of the 2Checkout API
+    /// documentation, says an order older than three months cannot be refunded. Ninety days covers the refund window,
+    /// so a payment older than that is no longer one this plugin acts on.
     /// </summary>
     public const int SearchDays = 90;
 
@@ -46,11 +50,15 @@ internal static class TwoCheckoutEndpoints
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown 2Checkout mode."),
         };
         var start = now.UtcDateTime.AddDays(-SearchDays).ToString(SearchDateFormat, CultureInfo.InvariantCulture);
-        return $"{Orders}?ExternalRefNo={Uri.EscapeDataString(externalReference)}&IncludeTestOrders={testOrders}&StartDate={start}&Limit={OrdersPerPage}";
+        var reference = Uri.EscapeDataString(externalReference);
+        var filters = $"ExternalRefNo={reference}&IncludeTestOrders={testOrders}&StartDate={start}";
+        return $"{Orders}?{filters}&Limit={OrdersPerPage}";
     }
 
     /// <summary>Gets the path of the refund of one order.</summary>
-    /// <param name="refNo">The 2Checkout reference number of the order; escaped so it can never change the path.</param>
+    /// <param name="refNo">
+    /// The 2Checkout reference number of the order; escaped so it can never change the path.
+    /// </param>
     /// <returns>The path.</returns>
     public static string Refund(string refNo)
     {

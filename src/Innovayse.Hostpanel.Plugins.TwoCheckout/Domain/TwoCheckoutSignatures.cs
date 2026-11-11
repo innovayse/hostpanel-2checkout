@@ -5,15 +5,17 @@ using System.Text;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
-/// The two keyed hashes this plugin computes: the signature of a buy link, made with the secret word, and the hash of the
-/// API authentication header, made with the secret key. Both are HMAC-SHA256 written as lower-case hex, and both
-/// serialize a value as its length in bytes followed by the value. They live here so no other place hashes anything, and the
-/// secret never leaves the call that uses it.
+/// The two keyed hashes this plugin computes: the signature of a buy link, made with the secret word, and the hash of
+/// the API authentication header, made with the secret key. Both are HMAC-SHA256 written as lower-case hex, and both
+/// serialize a value as its length in bytes followed by the value. They live here so no other place hashes anything,
+/// and the secret never leaves the call that uses it.
 /// </summary>
 internal static class TwoCheckoutSignatures
 {
     /// <summary>Signs the parameters of a buy link.</summary>
-    /// <param name="parameters">The parameters that require a signature, with the values exactly as they are sent, not URL encoded.</param>
+    /// <param name="parameters">
+    /// The parameters that require a signature, with the values exactly as they are sent, not URL encoded.
+    /// </param>
     /// <param name="secretWord">The buy link secret word.</param>
     /// <returns>The 64 character signature.</returns>
     public static string ForBuyLink(IEnumerable<KeyValuePair<string, string>> parameters, string secretWord)
@@ -21,8 +23,8 @@ internal static class TwoCheckoutSignatures
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentException.ThrowIfNullOrEmpty(secretWord);
 
-        var serialized = string.Concat(parameters.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => Serialize(p.Value)));
-        return HmacHex(secretWord, serialized);
+        var ordered = parameters.OrderBy(p => p.Key, StringComparer.Ordinal);
+        return HmacHex(secretWord, string.Concat(ordered.Select(p => Serialize(p.Value))));
     }
 
     /// <summary>Computes the hash of the API authentication header.</summary>
@@ -53,6 +55,7 @@ internal static class TwoCheckoutSignatures
     /// <returns>The hash as lower-case hex.</returns>
     private static string HmacHex(string key, string message)
     {
-        return Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(message))).ToLowerInvariant();
+        var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(message));
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 }

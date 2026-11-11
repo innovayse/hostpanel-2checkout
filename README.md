@@ -38,6 +38,7 @@ Configured on the Integrations page after installing the plugin.
 | `secret_key` | secret | yes | The secret key of the REST API. It authenticates the status and refund calls. Stored encrypted by the host and never logged. |
 | `currency` | select (30 currencies) | yes | The one currency the plugin charges in. The host offers 2Checkout only for invoices in this currency. |
 | `refund_reason` | text | no | The reason sent with every refund. It must be one of the refund reasons of the account. Defaults to `Other`. |
+| `refund_release_ids` | text area | no | Refund ids an administrator checked in the 2Checkout account and found not refunded there, one per line. A refund whose earlier attempt is recorded as started is sent again only when its id is listed. See "A refund that is stuck" below. |
 
 ## The buy link
 
@@ -64,7 +65,9 @@ A status is `Paid` only when all of this holds for the single `COMPLETE` order:
   rounding. That amount and the currency are what the host compares with its invoice.
 
 If 2Checkout calls an order complete but any of this fails, or more than one order is complete, the status stays `Pending`, nothing
-is credited and a warning naming the payment is logged. The orders are looked up in the last 90 days.
+is credited and a warning naming the payment is logged. The orders are looked up in the last 90 days, which is an assumption (see
+the assumptions below). A search that reports more orders than it lists, or that fills a page of 100 orders and reports no total,
+is raised as incomplete, and an answer larger than 4 MiB is not read.
 
 ## Settlement
 
@@ -81,7 +84,8 @@ plugin's own store (`IPluginStore`) instead:
 1. The record under the refund id is read first. A done record answers its reference and calls nothing, even when the order has
    changed since. A done record for another amount is refused.
 2. A record that is only started means an earlier attempt may or may not have reached 2Checkout. Nothing is sent again: the refund is
-   raised, and an administrator checks the order in the 2Checkout account.
+   raised with its refund id, and an administrator checks the order in the 2Checkout account, see "A refund that is stuck" below.
+   The one exception is an id the administrator released in the `refund_release_ids` setting.
 3. Otherwise the orders are read, the one complete order that checks out is found, the record is written as started, and the refund
    is posted with the amount in whole units, a fixed comment and the configured reason. A client error or a `false` answer proves
    nothing was refunded, so the record is removed and a retry sends the refund again. A timeout, a server error, a throttled call or
@@ -90,7 +94,28 @@ plugin's own store (`IPluginStore`) instead:
    with a bare `true` and gives no refund id, so the reference is made by the plugin.
 
 A store that cannot be written sends nothing. If the record cannot be written after 2Checkout registered the refund, the record stays
-started and a retry is refused. The overload without a refund id cannot be retried, so every call is a new refund.
+started and a retry is refused. When the store cannot remove the record of a refused refund, the store's failure is raised and the
+refusal is logged first, so neither is lost. The overload without a refund id cannot be retried, so every call is a new refund.
+
+The store has no compare and set, so two calls for one refund id at the same moment could both find no record. The plugin relies on
+the host's claim lease, which lets one attempt of a refund id run at a time. That is an assumption about the host, not something the
+plugin enforces.
+
+### A refund that is stuck
+
+A refund is stuck when its record is started and every retry fails with the message "an earlier attempt of refund `<id>` may have
+reached 2Checkout, so it is not sent again". The plugin cannot tell by itself whether 2Checkout registered the refund, because the
+order does not report what was refunded. An administrator decides:
+
+1. Open the order in the 2Checkout control panel (the reference number is the part of the host's payment before the refund id, and
+   the external reference of the order is the gateway order id) and look at its refunds.
+2. If the refund is there, do nothing in the plugin. The refund was made. Mark the refund as handled in the host by the means the
+   host gives, and never release the id.
+3. If the refund is not there, add the refund id from the message to the `refund_release_ids` setting, one id per line, and save. The
+   next retry by the host clears the started record and sends the refund, and records it as done. Remove the id from the setting
+   afterwards: a done record is never reopened by a release, so a stale id does no harm, but the list should stay short.
+
+The plugin never releases a record by itself, because a refund registered but not recorded and one never sent look the same.
 
 The plugin does not implement `IPaymentCancelPlugin`: a link nobody pays creates no order and needs no call.
 
@@ -181,6 +206,13 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 - The reason `Other` exists in the account. Adding custom refund reasons replaces the default ones, so `refund_reason` must then name
   one of them.
 - A refund needs a complete order that is at most three months old, and the answer to a registered refund is `true`.
+- The search window of 90 days is the plugin's own choice, not a documented limit. It rests on two pages of the 2Checkout
+  documentation: the orders search page (`https://docs.2checkout.com/api-reference/reference/order`) says that without a start date
+  only the last seven days are returned, and the refunding an order page
+  (`https://docs.2checkout.com/get-started-with-the-2checkout-api/get-started-with-the-2checkout-api/authentication-and-use-cases/2checkout-api-use-cases/refunding-an-order`)
+  says an order must not be older than three months to be refunded. A payer who pays a link later than 90 days after the payment
+  was started is not found.
+- The host serialises the attempts of one refund id with its claim lease, because the plugin store cannot compare and set.
 - The plugin-wide store is available to the plugin from the host and keeps the refund records without expiry.
 - Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
 
@@ -200,7 +232,8 @@ This plugin is made and published by Innovayse.
 
 - The secret word and the secret key are `Secret` settings, kept out of logs, exception messages, links and `ToString`.
 - Responses from 2Checkout are never copied into errors: a failure carries the operation, the reason, the HTTP status and the error
-  code only.
+  code only, and the error code is kept only when it is 1 to 64 capital letters, digits and underscores. An answer is read up to
+  4 MiB, never more.
 - The merchant code and the order number are checked to be plain words before they are used in a header or a link, and ids are
   escaped before they are put in a path or a query.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.

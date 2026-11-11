@@ -4,20 +4,27 @@ using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Configuration;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 using Microsoft.Extensions.Logging;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application;
 
 /// <summary>
-/// Reading the status of a payment. A payment is paid only when exactly one complete order checks out: the reference, the
-/// merchant, the test or real mode, a known currency and a known positive amount. Everything unclear is pending with a
-/// warning, and every transient or unclear failure is raised so the host asks again.
+/// Reading the status of a payment. A payment is paid only when exactly one complete order checks out: the reference,
+/// the merchant, the test or real mode, a known currency and a known positive amount. Everything unclear is pending
+/// with a warning, and every transient or unclear failure is raised so the host asks again.
 /// </summary>
 public sealed class TwoCheckoutGetStatusTests
 {
     /// <summary>The query the search of the sample payment in test mode is sent with.</summary>
-    private const string TestModeQuery = "?ExternalRefNo=hostpanel-INV-1001&IncludeTestOrders=ONLY&StartDate=2026-08-14&Limit=100";
+    private const string TestModeQuery =
+        "?ExternalRefNo=hostpanel-INV-1001&IncludeTestOrders=ONLY&StartDate=2026-08-14&Limit=100";
+
+    /// <summary>The expected authentication header of a call made at the fixed time of the harness.</summary>
+    private const string ExpectedAuthentication =
+        "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" "
+        + "hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"";
 
     /// <summary>Builds a harness whose search answers with a body.</summary>
     /// <param name="body">The body of the search answer.</param>
@@ -57,7 +64,8 @@ public sealed class TwoCheckoutGetStatusTests
     {
         Assert.Contains(
             harness.Logger.Entries,
-            e => e.Level == LogLevel.Warning && e.Message.Contains(TwoCheckoutSamples.Reference, StringComparison.Ordinal));
+            e => e.Level == LogLevel.Warning
+                && e.Message.Contains(TwoCheckoutSamples.Reference, StringComparison.Ordinal));
         AssertNoSecretsLogged(harness);
     }
 
@@ -71,11 +79,39 @@ public sealed class TwoCheckoutGetStatusTests
                 || e.Message.Contains(GatewayHarness.SecretKey, StringComparison.Ordinal));
     }
 
-    /// <summary>A complete order that checks out is paid, and the host is told the order number, the amount and the currency to compare with its invoice.</summary>
+    /// <summary>Builds the complete order that fails one check, named by the scenario.</summary>
+    /// <param name="scenario">What is wrong with the order.</param>
+    /// <returns>The order as JSON.</returns>
+    private static string UnusableOrder(UnusableOrderScenario scenario)
+    {
+        return scenario switch
+        {
+            UnusableOrderScenario.OtherMerchant => TwoCheckoutSamples.Order(merchant: "OTHERMERCH"),
+            UnusableOrderScenario.NoMerchant => TwoCheckoutSamples.Order(merchant: null),
+            UnusableOrderScenario.OtherReference => TwoCheckoutSamples.Order(reference: "hostpanel-INV-9999"),
+            UnusableOrderScenario.NoReference => TwoCheckoutSamples.Order(reference: null),
+            UnusableOrderScenario.NoOrderNumber => TwoCheckoutSamples.Order(refNo: null),
+            UnusableOrderScenario.NoTestFlag => TwoCheckoutSamples.Order(testOrder: null),
+            UnusableOrderScenario.OtherCurrency => TwoCheckoutSamples.Order(currency: "eur"),
+            UnusableOrderScenario.UnknownCurrency => TwoCheckoutSamples.Order(currency: "xxx"),
+            UnusableOrderScenario.NoCurrency => TwoCheckoutSamples.Order(currency: null),
+            UnusableOrderScenario.NoPrice => TwoCheckoutSamples.Order(price: null),
+            UnusableOrderScenario.ZeroPrice => TwoCheckoutSamples.Order(price: "0"),
+            UnusableOrderScenario.NegativePrice => TwoCheckoutSamples.Order(price: "-10.50"),
+            UnusableOrderScenario.PriceNeedingRounding => TwoCheckoutSamples.Order(price: "10.505"),
+            UnusableOrderScenario.PriceTooLarge => TwoCheckoutSamples.Order(price: "99999999999999999999"),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "Unknown scenario."),
+        };
+    }
+
+    /// <summary>
+    /// A complete order that checks out is paid, and the host is told the order number, the amount and the currency to
+    /// compare with its invoice.
+    /// </summary>
     [Fact]
     public async Task GetStatus_OneCompleteOrderThatChecksOut_IsPaid()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order()));
+        var harness = Serving(TwoCheckoutSamples.List(TwoCheckoutSamples.Order()));
 
         var status = await StatusAsync(harness);
 
@@ -87,7 +123,10 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.DoesNotContain(harness.Logger.Entries, e => e.Level >= LogLevel.Warning);
     }
 
-    /// <summary>The search is one authenticated GET, scoped to the reference, to test orders in test mode, and to a window of ninety days.</summary>
+    /// <summary>
+    /// The search is one authenticated GET, scoped to the reference, to test orders in test mode, and to a
+    /// window of ninety days.
+    /// </summary>
     [Fact]
     public async Task GetStatus_SendsOneAuthenticatedScopedSearch()
     {
@@ -101,20 +140,19 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.Equal(TwoCheckoutSamples.OrdersPath, request.Path);
         Assert.Equal(TestModeQuery, request.Query);
         Assert.Equal("application/json", request.Headers["Accept"]);
-        Assert.Equal(
-            "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"",
-            request.Headers["X-Avangate-Authentication"]);
+        Assert.Equal(ExpectedAuthentication, request.Headers["X-Avangate-Authentication"]);
     }
 
     /// <summary>In live mode the search asks for real orders only, and a real order is paid.</summary>
     [Fact]
     public async Task GetStatus_LiveMode_AsksForRealOrdersOnly()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(testOrder: false)), mode: "live");
+        var harness = Serving(TwoCheckoutSamples.List(TwoCheckoutSamples.Order(testOrder: false)), mode: "live");
 
         var status = await StatusAsync(harness);
 
-        Assert.Equal("?ExternalRefNo=hostpanel-INV-1001&IncludeTestOrders=NO&StartDate=2026-08-14&Limit=100", harness.Handler.Requests.Single().Query);
+        var expectedQuery = "?ExternalRefNo=hostpanel-INV-1001&IncludeTestOrders=NO&StartDate=2026-08-14&Limit=100";
+        Assert.Equal(expectedQuery, harness.Handler.Requests.Single().Query);
         Assert.Equal(GatewayPaymentState.Paid, status.State);
     }
 
@@ -122,7 +160,7 @@ public sealed class TwoCheckoutGetStatusTests
     [Fact]
     public async Task GetStatus_TestOrderInLiveMode_IsPendingWithAWarning()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(testOrder: true)), mode: "live");
+        var harness = Serving(TwoCheckoutSamples.List(TwoCheckoutSamples.Order(testOrder: true)), mode: "live");
 
         AssertBare(await StatusAsync(harness), GatewayPaymentState.Pending);
         AssertWarned(harness);
@@ -132,7 +170,7 @@ public sealed class TwoCheckoutGetStatusTests
     [Fact]
     public async Task GetStatus_RealOrderInTestMode_IsPendingWithAWarning()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(testOrder: false)));
+        var harness = Serving(TwoCheckoutSamples.List(TwoCheckoutSamples.Order(testOrder: false)));
 
         AssertBare(await StatusAsync(harness), GatewayPaymentState.Pending);
         AssertWarned(harness);
@@ -151,7 +189,10 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.DoesNotContain(harness.Logger.Entries, e => e.Level >= LogLevel.Warning);
     }
 
-    /// <summary>An order that is not finished, was refunded, or has a status this plugin does not know is pending, so a new status never counts as paid.</summary>
+    /// <summary>
+    /// An order that is not finished, was refunded, or has a status this plugin does not know is pending, so a new
+    /// status never counts as paid.
+    /// </summary>
     /// <param name="word">The status word of the order.</param>
     [Theory]
     [InlineData("PENDING")]
@@ -161,7 +202,7 @@ public sealed class TwoCheckoutGetStatusTests
     [InlineData("")]
     public async Task GetStatus_OrderNotComplete_IsPending(string word)
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(status: word)));
+        var harness = Serving(TwoCheckoutSamples.List(TwoCheckoutSamples.Order(status: word)));
 
         var status = await StatusAsync(harness);
 
@@ -177,7 +218,9 @@ public sealed class TwoCheckoutGetStatusTests
     [InlineData("REVERSED")]
     public async Task GetStatus_EveryOrderCanceledOrReversed_IsDeclined(string word)
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(status: word), TwoCheckoutSamples.Order(refNo: "999002", status: word)));
+        var harness = Serving(TwoCheckoutSamples.List(
+            TwoCheckoutSamples.Order(status: word),
+            TwoCheckoutSamples.Order(refNo: "999002", status: word)));
 
         var status = await StatusAsync(harness);
 
@@ -185,11 +228,15 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.Equal(word, status.RawStatus);
     }
 
-    /// <summary>A canceled order next to an order that is still pending does not decline the payment: the payer may still pay.</summary>
+    /// <summary>
+    /// A canceled order next to an order that is still pending does not decline the payment: the payer may still pay.
+    /// </summary>
     [Fact]
     public async Task GetStatus_CanceledNextToPending_IsPending()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(status: "CANCELED"), TwoCheckoutSamples.Order(refNo: "999002", status: "PENDING")));
+        var harness = Serving(TwoCheckoutSamples.List(
+            TwoCheckoutSamples.Order(status: "CANCELED"),
+            TwoCheckoutSamples.Order(refNo: "999002", status: "PENDING")));
 
         AssertBare(await StatusAsync(harness), GatewayPaymentState.Pending);
     }
@@ -198,7 +245,9 @@ public sealed class TwoCheckoutGetStatusTests
     [Fact]
     public async Task GetStatus_CanceledThenComplete_IsPaid()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(refNo: "999000", status: "CANCELED"), TwoCheckoutSamples.Order()));
+        var harness = Serving(TwoCheckoutSamples.List(
+            TwoCheckoutSamples.Order(refNo: "999000", status: "CANCELED"),
+            TwoCheckoutSamples.Order()));
 
         var status = await StatusAsync(harness);
 
@@ -206,51 +255,30 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.Equal(TwoCheckoutSamples.RefNo, status.TransactionId);
     }
 
-    /// <summary>Builds the complete order that fails one check, named by the scenario.</summary>
-    /// <param name="scenario">What is wrong with the order.</param>
-    /// <returns>The order as JSON.</returns>
-    private static string UnusableOrder(string scenario)
-    {
-        return scenario switch
-        {
-            "other merchant" => TwoCheckoutSamples.Order(merchant: "OTHERMERCH"),
-            "no merchant" => TwoCheckoutSamples.Order(merchant: null),
-            "other reference" => TwoCheckoutSamples.Order(reference: "hostpanel-INV-9999"),
-            "no reference" => TwoCheckoutSamples.Order(reference: null),
-            "no order number" => TwoCheckoutSamples.Order(refNo: null),
-            "no test flag" => TwoCheckoutSamples.Order(testOrder: null),
-            "other currency" => TwoCheckoutSamples.Order(currency: "eur"),
-            "unknown currency" => TwoCheckoutSamples.Order(currency: "xxx"),
-            "no currency" => TwoCheckoutSamples.Order(currency: null),
-            "no price" => TwoCheckoutSamples.Order(price: null),
-            "zero price" => TwoCheckoutSamples.Order(price: "0"),
-            "negative price" => TwoCheckoutSamples.Order(price: "-10.50"),
-            "price needing rounding" => TwoCheckoutSamples.Order(price: "10.505"),
-            "price too large" => TwoCheckoutSamples.Order(price: "99999999999999999999"),
-            _ => throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "Unknown scenario."),
-        };
-    }
-
-    /// <summary>A complete order that fails any one check is not trusted: pending, no transaction id, no amount, and a warning that names the payment.</summary>
+    /// <summary>
+    /// A complete order that fails any one check is not trusted: pending, no transaction id, no amount, and a warning
+    /// that names the payment.
+    /// </summary>
     /// <param name="scenario">What is wrong with the order.</param>
     [Theory]
-    [InlineData("other merchant")]
-    [InlineData("no merchant")]
-    [InlineData("other reference")]
-    [InlineData("no reference")]
-    [InlineData("no order number")]
-    [InlineData("no test flag")]
-    [InlineData("other currency")]
-    [InlineData("unknown currency")]
-    [InlineData("no currency")]
-    [InlineData("no price")]
-    [InlineData("zero price")]
-    [InlineData("negative price")]
-    [InlineData("price needing rounding")]
-    [InlineData("price too large")]
-    public async Task GetStatus_CompleteOrderThatDoesNotCheckOut_IsPendingWithAWarning(string scenario)
+    [InlineData(UnusableOrderScenario.OtherMerchant)]
+    [InlineData(UnusableOrderScenario.NoMerchant)]
+    [InlineData(UnusableOrderScenario.OtherReference)]
+    [InlineData(UnusableOrderScenario.NoReference)]
+    [InlineData(UnusableOrderScenario.NoOrderNumber)]
+    [InlineData(UnusableOrderScenario.NoTestFlag)]
+    [InlineData(UnusableOrderScenario.OtherCurrency)]
+    [InlineData(UnusableOrderScenario.UnknownCurrency)]
+    [InlineData(UnusableOrderScenario.NoCurrency)]
+    [InlineData(UnusableOrderScenario.NoPrice)]
+    [InlineData(UnusableOrderScenario.ZeroPrice)]
+    [InlineData(UnusableOrderScenario.NegativePrice)]
+    [InlineData(UnusableOrderScenario.PriceNeedingRounding)]
+    [InlineData(UnusableOrderScenario.PriceTooLarge)]
+    public async Task GetStatus_CompleteOrderThatDoesNotCheckOut_IsPendingWithAWarning(
+        UnusableOrderScenario scenario)
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, UnusableOrder(scenario)));
+        var harness = Serving(TwoCheckoutSamples.List(UnusableOrder(scenario)));
 
         var status = await StatusAsync(harness);
 
@@ -264,34 +292,46 @@ public sealed class TwoCheckoutGetStatusTests
     public async Task GetStatus_PriceWrittenAsText_IsStillRead()
     {
         var order = TwoCheckoutSamples.Order(price: "\"10.50\"");
-        var harness = Serving(TwoCheckoutSamples.List(null, order));
+        var harness = Serving(TwoCheckoutSamples.List(order));
 
         var status = await StatusAsync(harness);
 
         Assert.Equal(1050, status.AmountMinor);
     }
 
-    /// <summary>Two complete orders are ambiguous, so the payment stays pending with a warning instead of crediting either.</summary>
+    /// <summary>
+    /// Two complete orders are ambiguous, so the payment stays pending with a warning instead of crediting either.
+    /// </summary>
     [Fact]
     public async Task GetStatus_TwoCompleteOrders_IsPendingWithAWarning()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(), TwoCheckoutSamples.Order(refNo: "999002")));
+        var harness = Serving(TwoCheckoutSamples.List(
+            TwoCheckoutSamples.Order(),
+            TwoCheckoutSamples.Order(refNo: "999002")));
 
         AssertBare(await StatusAsync(harness), GatewayPaymentState.Pending);
         AssertWarned(harness);
     }
 
-    /// <summary>A good complete order next to a complete order that does not check out is still ambiguous: pending with a warning.</summary>
+    /// <summary>
+    /// A good complete order next to a complete order that does not check out is still ambiguous: pending
+    /// with a warning.
+    /// </summary>
     [Fact]
     public async Task GetStatus_GoodAndBadCompleteOrders_IsPendingWithAWarning()
     {
-        var harness = Serving(TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order(), TwoCheckoutSamples.Order(refNo: "999002", merchant: "OTHERMERCH")));
+        var harness = Serving(TwoCheckoutSamples.List(
+            TwoCheckoutSamples.Order(),
+            TwoCheckoutSamples.Order(refNo: "999002", merchant: "OTHERMERCH")));
 
         AssertBare(await StatusAsync(harness), GatewayPaymentState.Pending);
         AssertWarned(harness);
     }
 
-    /// <summary>A failure status is raised, never mapped to a state, so the host asks again: an unknown order is not a declined one here.</summary>
+    /// <summary>
+    /// A failure status is raised, never mapped to a state, so the host asks again: an unknown order is not a
+    /// declined one here.
+    /// </summary>
     /// <param name="status">The HTTP status 2Checkout answers with.</param>
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
@@ -304,7 +344,8 @@ public sealed class TwoCheckoutGetStatusTests
     [InlineData(HttpStatusCode.ServiceUnavailable)]
     public async Task GetStatus_FailureStatus_IsRaisedWithoutTheBody(HttpStatusCode status)
     {
-        var harness = Serving(TwoCheckoutSamples.Error("INVALID_THING", "leaky-message " + GatewayHarness.SecretKey), status);
+        var body = TwoCheckoutSamples.Error("INVALID_THING", "leaky-message " + GatewayHarness.SecretKey);
+        var harness = Serving(body, status);
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
 
@@ -316,12 +357,35 @@ public sealed class TwoCheckoutGetStatusTests
         AssertNoSecretsLogged(harness);
     }
 
-    /// <summary>A broken connection is raised as a transport failure that repeats neither the secrets nor the text of the connection error.</summary>
+    /// <summary>
+    /// An error code that is not a plain code of capital letters, digits and underscores is not kept, so a secret or a
+    /// sentence in it can never reach a message or a log.
+    /// </summary>
+    /// <param name="code">The error code in the body of the failure.</param>
+    [Theory]
+    [InlineData(GatewayHarness.SecretKey)]
+    [InlineData("invalid thing")]
+    [InlineData("INVALID-THING")]
+    public async Task GetStatus_ErrorCodeThatIsNotAPlainCode_IsNotKept(string code)
+    {
+        var harness = Serving(TwoCheckoutSamples.Error(code, "message"), HttpStatusCode.BadRequest);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
+
+        Assert.Null(ex.ErrorCode);
+        Assert.DoesNotContain(code, ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(harness.Logger.Entries, e => e.Message.Contains(code, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A broken connection is raised as a transport failure that repeats neither a secret nor its text.
+    /// </summary>
     [Fact]
     public async Task GetStatus_BrokenConnection_IsRaisedAsATransportFailure()
     {
         var harness = new GatewayHarness();
-        harness.Handler.Fail(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, new HttpRequestException("boom " + GatewayHarness.SecretKey));
+        var failure = new HttpRequestException("boom " + GatewayHarness.SecretKey);
+        harness.Handler.Fail(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, failure);
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
 
@@ -350,10 +414,14 @@ public sealed class TwoCheckoutGetStatusTests
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, source.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, source.Token));
     }
 
-    /// <summary>An answer that is not the JSON the search promises is raised as unreadable instead of being taken for "no order".</summary>
+    /// <summary>
+    /// An answer that is not the JSON the search promises is raised as unreadable instead of being taken for
+    /// the case of no order.
+    /// </summary>
     /// <param name="body">The body of the answer.</param>
     [Theory]
     [InlineData("")]
@@ -372,15 +440,68 @@ public sealed class TwoCheckoutGetStatusTests
         Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
     }
 
-    /// <summary>A search that reports more orders than it lists is raised, because a complete order could be on a page that was not read.</summary>
+    /// <summary>An answer larger than the cap is not read and is raised as unreadable.</summary>
+    [Fact]
+    public async Task GetStatus_AnswerOverTheCap_IsRaisedAsUnreadable()
+    {
+        var harness = Serving(new string('x', TwoCheckoutApiClient.MaxResponseBytes + 1));
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
+    }
+
+    /// <summary>A failure answer larger than the cap is raised with its status and no code.</summary>
+    [Fact]
+    public async Task GetStatus_FailureAnswerOverTheCap_IsRaisedWithTheStatusOnly()
+    {
+        var harness = Serving(new string('x', TwoCheckoutApiClient.MaxResponseBytes + 1), HttpStatusCode.BadGateway);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
+
+        Assert.Equal(TwoCheckoutFailureKind.Refused, ex.Kind);
+        Assert.Equal(HttpStatusCode.BadGateway, ex.HttpStatus);
+        Assert.Null(ex.ErrorCode);
+    }
+
+    /// <summary>
+    /// A search that reports more orders than it lists is raised, because a complete order could be on a page that
+    /// was not read.
+    /// </summary>
     [Fact]
     public async Task GetStatus_IncompleteList_IsRaised()
     {
-        var harness = Serving(TwoCheckoutSamples.List(101, TwoCheckoutSamples.Order(status: "CANCELED")));
+        var order = TwoCheckoutSamples.Order(status: "CANCELED");
+        var harness = Serving(TwoCheckoutSamples.ListReporting(101, order));
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
 
         Assert.Equal(TwoCheckoutFailureKind.IncompleteOrderList, ex.Kind);
+    }
+
+    /// <summary>
+    /// A full page that says nothing about its total is raised as incomplete too, because more orders may follow it.
+    /// </summary>
+    [Fact]
+    public async Task GetStatus_FullPageWithoutPagination_IsRaised()
+    {
+        var orders = Enumerable.Repeat(TwoCheckoutSamples.Order(status: "CANCELED"), 100).ToArray();
+        var harness = Serving(TwoCheckoutSamples.ListWithoutPagination(orders));
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
+
+        Assert.Equal(TwoCheckoutFailureKind.IncompleteOrderList, ex.Kind);
+    }
+
+    /// <summary>A page that is not full and says nothing about its total is complete and is read.</summary>
+    [Fact]
+    public async Task GetStatus_PartialPageWithoutPagination_IsRead()
+    {
+        var harness = Serving(TwoCheckoutSamples.ListWithoutPagination(TwoCheckoutSamples.Order()));
+
+        var status = await StatusAsync(harness);
+
+        Assert.Equal(GatewayPaymentState.Paid, status.State);
     }
 
     /// <summary>A blank payment id is refused before any call.</summary>

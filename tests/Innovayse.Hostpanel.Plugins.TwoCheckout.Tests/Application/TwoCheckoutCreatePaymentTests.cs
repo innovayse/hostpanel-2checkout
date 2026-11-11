@@ -20,13 +20,18 @@ public sealed class TwoCheckoutCreatePaymentTests
             .ToDictionary(parts => Uri.UnescapeDataString(parts[0]), parts => Uri.UnescapeDataString(parts[1]));
     }
 
-    /// <summary>The gateway order id is the external reference, with the prefix, and the payer is sent to the hosted checkout of 2Checkout.</summary>
+    /// <summary>
+    /// The gateway order id is the external reference, with the prefix, and the payer is sent to the hosted
+    /// checkout of 2Checkout.
+    /// </summary>
     [Fact]
     public async Task CreatePayment_ReturnsTheReferenceAndTheHostedCheckout()
     {
         var harness = new GatewayHarness();
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(
+            TwoCheckoutSamples.Instruction(),
+            CancellationToken.None);
 
         Assert.Equal(TwoCheckoutSamples.Reference, session.GatewayOrderId);
         var uri = new Uri(session.RedirectUrl);
@@ -46,13 +51,17 @@ public sealed class TwoCheckoutCreatePaymentTests
         Assert.Empty(harness.Handler.Requests);
     }
 
-    /// <summary>The link carries the amount to the cent, the configured currency, the merchant code, the reference and the return address.</summary>
+    /// <summary>
+    /// The link carries the amount to the cent, the configured currency, the merchant code, the reference
+    /// and the return address.
+    /// </summary>
     [Fact]
     public async Task CreatePayment_LinkCarriesWhatThePayerPays()
     {
         var harness = new GatewayHarness();
+        var instruction = TwoCheckoutSamples.Instruction(amountMinor: 1050);
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(amountMinor: 1050), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None);
         var parameters = Parameters(session.RedirectUrl);
 
         Assert.Equal(GatewayHarness.MerchantCode, parameters["merchant"]);
@@ -69,8 +78,9 @@ public sealed class TwoCheckoutCreatePaymentTests
     public async Task CreatePayment_YenAmount_IsWrittenInWholeUnits()
     {
         var harness = new GatewayHarness(new Dictionary<string, string?> { [TwoCheckoutConfigKeys.Currency] = "JPY" });
+        var instruction = TwoCheckoutSamples.Instruction(amountMinor: 1050);
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(amountMinor: 1050), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None);
         var parameters = Parameters(session.RedirectUrl);
 
         Assert.Equal("JPY", parameters["currency"]);
@@ -82,32 +92,48 @@ public sealed class TwoCheckoutCreatePaymentTests
     public async Task CreatePayment_NoDescription_NamesTheInvoice()
     {
         var harness = new GatewayHarness();
+        var instruction = TwoCheckoutSamples.Instruction(description: null);
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(description: null), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None);
 
         Assert.Equal("Invoice INV-1001", Parameters(session.RedirectUrl)["prod"]);
     }
 
-    /// <summary>The signature on the link is the HMAC of the serialized signed values under the secret word, and the secret word is not in the link.</summary>
+    /// <summary>
+    /// The signature on the link is the HMAC of the serialized signed values under the secret word, and the secret
+    /// word is not in the link.
+    /// </summary>
     [Fact]
     public async Task CreatePayment_LinkIsSignedWithTheSecretWordAndNeverCarriesIt()
     {
         var harness = new GatewayHarness();
 
-        var session = await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
+        var session = await harness.Gateway.CreatePaymentAsync(
+            TwoCheckoutSamples.Instruction(),
+            CancellationToken.None);
         var parameters = Parameters(session.RedirectUrl);
 
-        // currency, order-ext-ref, price, prod, qty, return-type, return-url, type: each value as its byte length and the value.
-        var serialized = "3USD" + "18hostpanel-INV-1001" + "510.50" + "12Hosting plan" + "11" + "8redirect"
-            + "40https://panel.example.test/invoices/1001" + "7PRODUCT";
-        var expected = Convert.ToHexString(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(GatewayHarness.SecretWord), Encoding.UTF8.GetBytes(serialized))).ToLowerInvariant();
-        Assert.Equal(expected, parameters["signature"]);
+        // currency, order-ext-ref, price, prod, qty, return-type, return-url, type: each value as its byte length and
+        // the value.
+        var serialized = "3USD"
+            + "18hostpanel-INV-1001"
+            + "510.50"
+            + "12Hosting plan"
+            + "11"
+            + "8redirect"
+            + "40https://panel.example.test/invoices/1001"
+            + "7PRODUCT";
+        var hash = HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(GatewayHarness.SecretWord),
+            Encoding.UTF8.GetBytes(serialized));
+        Assert.Equal(Convert.ToHexString(hash).ToLowerInvariant(), parameters["signature"]);
         Assert.DoesNotContain(GatewayHarness.SecretWord, session.RedirectUrl, StringComparison.Ordinal);
         Assert.DoesNotContain(GatewayHarness.SecretKey, session.RedirectUrl, StringComparison.Ordinal);
     }
 
-    /// <summary>A return address that is not an absolute https address is refused, because the payer comes back to it.</summary>
+    /// <summary>
+    /// A return address that is not an absolute https address is refused, because the payer comes back to it.
+    /// </summary>
     /// <param name="returnUrl">The return address.</param>
     [Theory]
     [InlineData("http://panel.example.test/invoices/1")]
@@ -117,9 +143,10 @@ public sealed class TwoCheckoutCreatePaymentTests
     public async Task CreatePayment_ReturnUrlNotHttps_Throws(string returnUrl)
     {
         var harness = new GatewayHarness();
+        var instruction = TwoCheckoutSamples.Instruction(returnUrl: returnUrl);
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(returnUrl: returnUrl), CancellationToken.None));
+            () => harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None));
     }
 
     /// <summary>An order number that cannot be a plain reference is refused.</summary>
@@ -127,9 +154,10 @@ public sealed class TwoCheckoutCreatePaymentTests
     public async Task CreatePayment_UnusableOrderNumber_Throws()
     {
         var harness = new GatewayHarness();
+        var instruction = TwoCheckoutSamples.Instruction(orderNumber: "INV 1001");
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(orderNumber: "INV 1001"), CancellationToken.None));
+            () => harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None));
     }
 
     /// <summary>An amount that is not above zero is refused instead of making a link.</summary>
@@ -140,9 +168,10 @@ public sealed class TwoCheckoutCreatePaymentTests
     public async Task CreatePayment_AmountNotPositive_Throws(long amountMinor)
     {
         var harness = new GatewayHarness();
+        var instruction = TwoCheckoutSamples.Instruction(amountMinor: amountMinor);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(amountMinor: amountMinor), CancellationToken.None));
+            () => harness.Gateway.CreatePaymentAsync(instruction, CancellationToken.None));
     }
 
     /// <summary>A missing instruction is refused.</summary>
@@ -151,10 +180,11 @@ public sealed class TwoCheckoutCreatePaymentTests
     {
         var harness = new GatewayHarness();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => harness.Gateway.CreatePaymentAsync(null!, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => harness.Gateway.CreatePaymentAsync(null!, CancellationToken.None));
     }
 
-    /// <summary>The instruction type is the SDK's, so the gateway can be driven through the contract the host uses.</summary>
+    /// <summary>The gateway can be driven through the SDK contract the host uses.</summary>
     [Fact]
     public async Task CreatePayment_WorksThroughTheHostContract()
     {

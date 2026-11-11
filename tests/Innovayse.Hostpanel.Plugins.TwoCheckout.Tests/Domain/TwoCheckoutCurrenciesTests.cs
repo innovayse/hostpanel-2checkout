@@ -1,5 +1,4 @@
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
-using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
@@ -31,24 +30,40 @@ public sealed class TwoCheckoutCurrenciesTests
         Assert.Null(TwoCheckoutCurrencies.FromAlpha(alpha));
     }
 
+    /// <summary>The list holds thirty currencies, each found again by its own code.</summary>
+    [Fact]
+    public void All_HoldsThirtyCurrenciesEachFoundByItsCode()
+    {
+        Assert.Equal(30, TwoCheckoutCurrencies.All.Count);
+        Assert.All(
+            TwoCheckoutCurrencies.All,
+            currency => Assert.Equal(currency, TwoCheckoutCurrencies.FromAlpha(currency.Alpha)));
+    }
+
     /// <summary>Yen has no decimal places and the others have two, which the amount conversion relies on.</summary>
     [Fact]
     public void Exponent_IsZeroForYenAndTwoForTheOthers()
     {
-        var currencies = KnownCurrencies.All();
+        var currencies = TwoCheckoutCurrencies.All;
 
         Assert.Equal(0, Assert.Single(currencies, currency => currency.Alpha == "JPY").Exponent);
-        Assert.All(currencies.Where(currency => currency.Alpha != "JPY"), currency => Assert.Equal(2, currency.Exponent));
+        Assert.All(
+            currencies.Where(currency => currency.Alpha != "JPY"),
+            currency => Assert.Equal(2, currency.Exponent));
     }
 
-    /// <summary>The plugin charges in thirty currencies, each with a three digit numeric code that no other currency has.</summary>
+    /// <summary>
+    /// Every code is three capital letters and listed once, and every numeric code is three digits that no
+    /// other currency has.
+    /// </summary>
     [Fact]
-    public void EveryCurrency_HasAUniqueWellFormedNumericCode()
+    public void EveryCurrency_HasAUniqueWellFormedCode()
     {
-        var currencies = KnownCurrencies.All();
+        var currencies = TwoCheckoutCurrencies.All;
 
-        Assert.Equal(30, currencies.Count);
+        Assert.All(currencies, currency => Assert.Matches("^[A-Z]{3}$", currency.Alpha));
         Assert.All(currencies, currency => Assert.Matches("^[0-9]{3}$", currency.Numeric));
+        Assert.Equal(currencies.Count, currencies.Select(currency => currency.Alpha).Distinct().Count());
         Assert.Equal(currencies.Count, currencies.Select(currency => currency.Numeric).Distinct().Count());
     }
 }

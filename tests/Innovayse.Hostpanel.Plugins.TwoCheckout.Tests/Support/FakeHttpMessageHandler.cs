@@ -4,8 +4,8 @@ using System.Text;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 /// <summary>
-/// The fake 2Checkout: answers canned bodies per method and path and records every request. A route with several replies
-/// answers them in order and repeats the last one; a request to a route nobody set up fails the test loudly.
+/// The fake 2Checkout: answers canned bodies per method and path and records every request. A route with several
+/// replies answers them in order and repeats the last one; a request to a route nobody set up fails the test loudly.
 /// </summary>
 internal sealed class FakeHttpMessageHandler : HttpMessageHandler
 {
@@ -25,7 +25,9 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         Enqueue(method, path, new FakeReply(status, body));
     }
 
-    /// <summary>Sets up a route that raises an exception instead of answering, as a broken connection or a timeout does.</summary>
+    /// <summary>
+    /// Sets up a route that raises an exception instead of answering, as a broken connection or a timeout does.
+    /// </summary>
     /// <param name="method">The HTTP method of the route.</param>
     /// <param name="path">The absolute path of the route, without the query.</param>
     /// <param name="failure">The exception to raise.</param>
@@ -47,10 +49,15 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The canned response.</returns>
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
     {
-        var uri = request.RequestUri ?? throw new InvalidOperationException("The plugin sent a request with no address.");
-        var headers = request.Headers.Concat(request.Content?.Headers ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>())
+        var uri = request.RequestUri
+            ?? throw new InvalidOperationException("The plugin sent a request with no address.");
+        var contentHeaders = request.Content?.Headers
+            ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>();
+        var headers = request.Headers.Concat(contentHeaders)
             .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
         Requests.Add(new RecordedRequest(request.Method, uri.Host, uri.AbsolutePath, uri.Query, headers, body));

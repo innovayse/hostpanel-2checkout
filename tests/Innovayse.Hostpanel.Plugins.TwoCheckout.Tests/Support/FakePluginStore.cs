@@ -2,14 +2,38 @@ using Hostpanel.Sdk.Plugins.Store;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
-/// <summary>The host's plugin store, kept in memory. It is a fake of the SDK port, never of the plugin's own code.</summary>
+/// <summary>
+/// The host's plugin store, kept in memory. It is a fake of the SDK port, never of the plugin's own code. A chosen
+/// write, or every removal, can be made to fail, as a store that is down does.
+/// </summary>
 internal sealed class FakePluginStore : IPluginStore
 {
+    /// <summary>The number of the write that fails, counted from one, or zero for none.</summary>
+    private int _failingWrite;
+
+    /// <summary>The failure the chosen write raises.</summary>
+    private Exception? _writeFailure;
+
+    /// <summary>How many writes were attempted so far.</summary>
+    private int _writes;
+
     /// <summary>Gets the values kept, by key.</summary>
     public Dictionary<string, string> Values { get; } = new();
 
-    /// <summary>Gets or sets a failure to raise from every write, as a store that is down does; <see langword="null"/> for none.</summary>
-    public Exception? WriteFailure { get; set; }
+    /// <summary>Gets or sets a failure to raise from every removal; <see langword="null"/> for none.</summary>
+    public Exception? RemoveFailure { get; set; }
+
+    /// <summary>
+    /// Makes one write fail: the first, the second and so on, counted from the first write of the test. Zero
+    /// makes none fail.
+    /// </summary>
+    /// <param name="number">The number of the write that fails, counted from one.</param>
+    /// <param name="failure">The failure that write raises.</param>
+    public void FailWrite(int number, Exception failure)
+    {
+        _failingWrite = number;
+        _writeFailure = failure;
+    }
 
     /// <inheritdoc/>
     public Task<string?> GetAsync(string key, CancellationToken ct)
@@ -20,9 +44,10 @@ internal sealed class FakePluginStore : IPluginStore
     /// <inheritdoc/>
     public Task SetAsync(string key, string value, CancellationToken ct)
     {
-        if (WriteFailure is not null)
+        _writes++;
+        if (_writes == _failingWrite && _writeFailure is not null)
         {
-            throw WriteFailure;
+            throw _writeFailure;
         }
 
         Values[key] = value;
@@ -32,6 +57,11 @@ internal sealed class FakePluginStore : IPluginStore
     /// <inheritdoc/>
     public Task<bool> RemoveAsync(string key, CancellationToken ct)
     {
+        if (RemoveFailure is not null)
+        {
+            throw RemoveFailure;
+        }
+
         return Task.FromResult(Values.Remove(key));
     }
 }

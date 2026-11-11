@@ -2,7 +2,10 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
-/// <summary>The two keyed hashes, checked against the worked examples of the 2Checkout documentation and against values computed by hand.</summary>
+/// <summary>
+/// The two keyed hashes, checked against the worked examples of the 2Checkout documentation and against values
+/// computed by hand.
+/// </summary>
 public sealed class TwoCheckoutSignaturesTests
 {
     /// <summary>The secret word of the documentation's buy link example.</summary>
@@ -11,7 +14,9 @@ public sealed class TwoCheckoutSignaturesTests
     /// <summary>The signature the documentation gives for its buy link example.</summary>
     private const string DocumentationSignature = "c2225743f22e3b698b2f31052e35ec7602b787c804eaac1e0cd127a9a06b5762";
 
-    /// <summary>The parameters of the documentation's buy link example that require a signature, in no particular order.</summary>
+    /// <summary>
+    /// The parameters of the documentation's buy link example that require a signature, in no particular order.
+    /// </summary>
     private static readonly KeyValuePair<string, string>[] DocumentationParameters =
     [
         new("type", "digital"),
@@ -42,13 +47,18 @@ public sealed class TwoCheckoutSignaturesTests
             TwoCheckoutSignatures.ForBuyLink(reversed, DocumentationSecretWord));
     }
 
-    /// <summary>A value with special characters is serialized with its length in bytes, not in characters, as the documentation says.</summary>
+    /// <summary>
+    /// A value with special characters is serialized with its length in bytes, not in characters, as
+    /// the documentation says.
+    /// </summary>
     [Fact]
     public void ForBuyLink_NonAsciiValue_CountsBytes()
     {
-        var signature = TwoCheckoutSignatures.ForBuyLink([new KeyValuePair<string, string>("prod", "ελληνικά")], "k");
+        var greek = new KeyValuePair<string, string>("prod", "ελληνικά");
 
-        // The documentation's own example: eight Greek letters are sixteen bytes, so the serialized value is 16ελληνικά.
+        var signature = TwoCheckoutSignatures.ForBuyLink([greek], "k");
+
+        // The documentation's own example: eight Greek letters are sixteen bytes, so the value is 16ελληνικά.
         Assert.Equal("c5bbf8397ab55bab81e9f47c56100a69286aa0d2e31f87c4434c3270a072f7d7", signature);
     }
 
@@ -65,10 +75,14 @@ public sealed class TwoCheckoutSignaturesTests
     [Fact]
     public void ForBuyLink_EmptySecretWord_Throws()
     {
-        Assert.Throws<ArgumentException>(() => TwoCheckoutSignatures.ForBuyLink(DocumentationParameters, string.Empty));
+        Assert.Throws<ArgumentException>(
+            () => TwoCheckoutSignatures.ForBuyLink(DocumentationParameters, string.Empty));
     }
 
-    /// <summary>The authentication hash of the documentation's example string (merchant code YOURCODE123, 2020-06-18 08:05:46) comes out as computed by hand.</summary>
+    /// <summary>
+    /// The authentication hash of the documentation's example string (merchant code YOURCODE123, 2020-06-18 08:05:46)
+    /// comes out as computed by hand.
+    /// </summary>
     [Fact]
     public void ForApi_DocumentationExample_MatchesTheHandComputedHash()
     {

@@ -1,8 +1,8 @@
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 
 /// <summary>
-/// Whether the plugin places and reads test orders or real ones. 2Checkout has one account and one set of credentials for
-/// both, so the mode is the only thing that separates them. Values start at 1.
+/// Whether the plugin places and reads test orders or real ones. 2Checkout has one account and one set of
+/// credentials for both, so the mode is the only thing that separates them. Values start at 1.
 /// </summary>
 internal enum TwoCheckoutMode
 {

@@ -3,7 +3,9 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure.Dtos;
 
-/// <summary>An order as the orders search of the REST API 6.0 returns it. Only the members this plugin reads are listed.</summary>
+/// <summary>
+/// An order as the orders search of the REST API 6.0 returns it. Only the members this plugin reads are listed.
+/// </summary>
 /// <param name="RefNo">The reference number of the order.</param>
 /// <param name="ExternalReference">The external reference the buy link set.</param>
 /// <param name="Status">The status word, for example <c>COMPLETE</c>.</param>
@@ -24,6 +26,13 @@ internal sealed record TwoCheckoutOrderWire(
     /// <returns>The order.</returns>
     public TwoCheckoutOrder ToDomain()
     {
-        return new TwoCheckoutOrder(RefNo, ExternalReference, Status, MerchantCode, Currency, NetDiscountedPrice, TestOrder);
+        return new TwoCheckoutOrder(
+            RefNo,
+            ExternalReference,
+            Status,
+            MerchantCode,
+            Currency,
+            NetDiscountedPrice,
+            TestOrder);
     }
 }

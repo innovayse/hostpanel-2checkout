@@ -20,10 +20,14 @@ public sealed class TwoCheckoutWireTests
     [InlineData("REFUND", nameof(TwoCheckoutOrderStatus.Refund))]
     public void Parse_DocumentedWord_ReadsAsItsMember(string word, string expected)
     {
-        Assert.Equal(Enum.Parse<TwoCheckoutOrderStatus>(expected), TwoCheckoutWire.Parse(word, TwoCheckoutOrderStatus.Unknown));
+        var status = TwoCheckoutWire.Parse(word, TwoCheckoutOrderStatus.Unknown);
+
+        Assert.Equal(Enum.Parse<TwoCheckoutOrderStatus>(expected), status);
     }
 
-    /// <summary>A word that is missing, empty, numeric or not a member reads as the unknown member, never as a success.</summary>
+    /// <summary>
+    /// A word that is missing, empty, numeric or not a member reads as the unknown member, never as a success.
+    /// </summary>
     /// <param name="word">The word as 2Checkout wrote it.</param>
     [Theory]
     [InlineData(null)]
@@ -35,6 +39,8 @@ public sealed class TwoCheckoutWireTests
     [InlineData("COMPLETE,PENDING")]
     public void Parse_AnythingElse_ReadsAsUnknown(string? word)
     {
-        Assert.Equal(TwoCheckoutOrderStatus.Unknown, TwoCheckoutWire.Parse(word, TwoCheckoutOrderStatus.Unknown));
+        var status = TwoCheckoutWire.Parse(word, TwoCheckoutOrderStatus.Unknown);
+
+        Assert.Equal(TwoCheckoutOrderStatus.Unknown, status);
     }
 }

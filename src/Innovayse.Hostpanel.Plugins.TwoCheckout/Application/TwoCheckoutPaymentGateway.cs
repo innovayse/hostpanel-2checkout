@@ -14,19 +14,22 @@ using Microsoft.Extensions.Logging;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 
 /// <summary>
-/// 2Checkout (Verifone) payment gateway plugin, published by Innovayse. A payment is a signed hosted ConvertPlus buy link the
-/// payer pays on 2Checkout's own checkout; the link carries the host's order number as its external reference, which is the
-/// gateway order id. The plugin reads the orders under that reference when the host asks for the status, and refunds a
-/// completed order on request. It declares no callback route: payments settle through the host's polling of the status. It
-/// does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays creates no order and needs no call. Configured
-/// from the admin Integrations page through the <c>integration:2checkout:*</c> settings.
+/// 2Checkout (Verifone) payment gateway plugin, published by Innovayse. A payment is a signed hosted ConvertPlus buy
+/// link the payer pays on 2Checkout's own checkout; the link carries the host's order number as its external
+/// reference, which is the gateway order id. The plugin reads the orders under that reference when the host asks for
+/// the status, and refunds a completed order on request. It declares no callback route: payments settle through the
+/// host's polling of the status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays creates
+/// no order and needs no call. Configured from the admin Integrations page through the
+/// <c>integration:2checkout:*</c> settings.
 /// </summary>
 public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "2checkout";
 
-    /// <summary>The currency used until an administrator picks another, so a fresh install charges nothing unexpected.</summary>
+    /// <summary>
+    /// The currency used until an administrator picks another, so a fresh install charges nothing unexpected.
+    /// </summary>
     private const string DefaultCurrency = "USD";
 
     /// <summary>The refund reason used until an administrator names one of the account.</summary>
@@ -65,8 +68,9 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     }
 
     /// <summary>
-    /// Test seam: initializes the gateway with an explicit HTTP client and clock. Internal on purpose, so the activator only
-    /// ever sees the factory constructor (a bare <see cref="HttpClient"/> is not registered for injection).
+    /// Test seam: initializes the gateway with an explicit HTTP client and clock. Internal on purpose, so the
+    /// activator only ever sees the factory constructor, because a bare <see cref="HttpClient"/> is not registered
+    /// for injection.
     /// </summary>
     /// <param name="configuration">Composed configuration carrying the integration settings.</param>
     /// <param name="logger">Structured logger.</param>
@@ -91,14 +95,20 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     public string CurrencyCode => ConfiguredCurrency().Numeric;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">The return address is not an absolute https address, or the order number cannot become an external reference.</exception>
-    /// <exception cref="InvalidOperationException">A setting needed to sign the link is missing or not understood.</exception>
+    /// <exception cref="ArgumentException">
+    /// The return address is not an absolute https address, or the order number cannot become an external reference.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// A setting needed to sign the link is missing or not understood.
+    /// </exception>
     public Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
 
         // https only: the payer is sent back to this address, so it must not travel in clear.
-        if (!Uri.TryCreate(instruction.ReturnUrl, UriKind.Absolute, out var returnUri) || returnUri.Scheme != Uri.UriSchemeHttps)
+        var validReturn = Uri.TryCreate(instruction.ReturnUrl, UriKind.Absolute, out var returnUri)
+            && returnUri.Scheme == Uri.UriSchemeHttps;
+        if (!validReturn)
         {
             throw new ArgumentException("The return URL must be an absolute https address.", nameof(instruction));
         }
@@ -112,14 +122,17 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
             reference,
             instruction.ReturnUrl,
             ConfiguredMode());
+        var address = TwoCheckoutBuyLinks.Create(link, Require(TwoCheckoutConfigKeys.SecretWord));
 
-        // The link is built and signed here, so no call to 2Checkout is made: the order does not exist until the payer pays.
-        return Task.FromResult(new PaymentSession(reference, TwoCheckoutBuyLinks.Create(link, Require(TwoCheckoutConfigKeys.SecretWord))));
+        // The link is built and signed here, so no call is made: the order does not exist until the payer pays.
+        return Task.FromResult(new PaymentSession(reference, address));
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
-    /// <exception cref="TwoCheckoutApiException">2Checkout refused the call or could not be reached; the host asks again.</exception>
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the call or could not be reached; the host asks again.
+    /// </exception>
     public async Task<GatewayPaymentStatus> GetStatusAsync(string gatewayOrderId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
@@ -130,7 +143,8 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         if (reading.PaidAnswerUnusable)
         {
             _logger.LogWarning(
-                "2Checkout reports a complete order for {Reference}, but it does not check out (reference, merchant, test or real order, currency or amount) or more than one is complete, so it is kept pending",
+                "2Checkout reports a complete order for {Reference}, but it does not check out (reference, merchant, "
+                + "test or real order, currency or amount) or more than one is complete, so it is kept pending",
                 gatewayOrderId);
         }
 
@@ -149,20 +163,55 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
 
     /// <inheritdoc/>
     /// <remarks>
+    /// <para>
     /// 2Checkout has no idempotency key for a refund and its order does not report what was refunded, so the host's
-    /// <see cref="RefundInstruction.RefundId"/> is recorded in the plugin's store: before the call as started, after it as done
-    /// with the reference of the refund. A retry finds the record first. A done record answers its reference without calling
-    /// 2Checkout. A started record means an earlier attempt may or may not have reached 2Checkout, so nothing is sent again and
-    /// the refund is raised for an administrator to check in the 2Checkout account. <see cref="RefundInstruction.AlreadyRefundedMinor"/>
-    /// is not used, because 2Checkout does not report a refunded total to compare it with.
+    /// <see cref="RefundInstruction.RefundId"/> is recorded in the plugin's store: before the call as started, after
+    /// it as done with the reference of the refund. A retry finds the record first. A done record answers its
+    /// reference without calling 2Checkout. A started record means an earlier attempt may or may not have reached
+    /// 2Checkout, so nothing is sent again and the refund is raised for an administrator to check in the 2Checkout
+    /// account. When the order was not refunded there, the administrator adds the refund id to the
+    /// <c>refund_release_ids</c> setting, and the next retry sends the refund.
+    /// </para>
+    /// <para>
+    /// <see cref="RefundInstruction.AlreadyRefundedMinor"/> is not used, because 2Checkout does not report a refunded
+    /// total to compare it with.
+    /// </para>
+    /// <para>
+    /// The store has no compare and set, so two calls for one refund id at the same moment could both find no record.
+    /// The plugin relies on the host's claim lease, which lets one attempt of a refund id run at a time.
+    /// </para>
     /// </remarks>
     public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
 
-        // A blank id would protect nothing and share one record with every refund that carries no id, so it is refused before any call.
+        // A blank id would protect nothing and share one record with every refund that carries no id.
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction.RefundId);
         return await RefundCoreAsync(instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, ct);
+    }
+
+    /// <summary>Answers a refund that was already recorded: its reference when done, otherwise a refusal.</summary>
+    /// <param name="earlier">The record kept under the refund id.</param>
+    /// <param name="amountMinor">The amount of the repeated request.</param>
+    /// <param name="refundId">The host's stable refund id, which the refusal names for the administrator.</param>
+    /// <returns>The reference of the refund that is done.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The refund id was used for another amount, or the earlier attempt may have reached 2Checkout and is not known
+    /// to have worked.
+    /// </exception>
+    private static string Repeat(TwoCheckoutRefundEntry earlier, long amountMinor, string refundId)
+    {
+        if (earlier.AmountMinor != amountMinor)
+        {
+            throw new InvalidOperationException("2Checkout: this refund id was already used for another amount.");
+        }
+
+        return earlier is { Progress: TwoCheckoutRefundProgress.Done, Reference: { } reference }
+            ? reference
+            : throw new InvalidOperationException(
+                $"2Checkout: an earlier attempt of refund {refundId} may have reached 2Checkout, so it is not sent "
+                + "again. Check the order in the 2Checkout account; when it was not refunded there, add the refund "
+                + $"id to the '{TwoCheckoutConfigKeys.RefundReleaseIds}' setting.");
     }
 
     /// <summary>Refunds a completed order of a paid payment.</summary>
@@ -174,31 +223,52 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is not above zero.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout, the record kept for it
-    /// is unreadable, the payment has no single complete order that checks out, or a setting is missing or not understood.
+    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout, the
+    /// record kept for it is unreadable, the payment has no single complete order that checks out, or a setting is
+    /// missing or not understood.
     /// </exception>
-    /// <exception cref="TwoCheckoutApiException">2Checkout refused the refund or could not be reached, or did not register the refund.</exception>
-    private async Task<string> RefundCoreAsync(string gatewayOrderId, long amountMinor, string refundId, CancellationToken ct)
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the refund or could not be reached, or did not register the refund.
+    /// </exception>
+    private async Task<string> RefundCoreAsync(
+        string gatewayOrderId,
+        long amountMinor,
+        string refundId,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
         if (amountMinor <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amountMinor), amountMinor, "A refund amount must be positive.");
+            throw new ArgumentOutOfRangeException(
+                nameof(amountMinor),
+                amountMinor,
+                "A refund amount must be positive.");
         }
 
         var key = TwoCheckoutRefundJournal.KeyFor(refundId);
         if (TwoCheckoutRefundJournal.Read(await _store.GetAsync(key, ct)) is { } earlier)
         {
-            return Repeat(earlier, amountMinor);
+            var released = earlier.Progress == TwoCheckoutRefundProgress.Started
+                && TwoCheckoutRefundJournal.IsReleased(GetConfig(TwoCheckoutConfigKeys.RefundReleaseIds), refundId);
+            if (!released)
+            {
+                return Repeat(earlier, amountMinor, refundId);
+            }
+
+            _logger.LogWarning(
+                "2Checkout refund {RefundId} was released by an administrator after an unclear attempt, so it is sent",
+                refundId);
+            await _store.RemoveAsync(key, ct);
         }
 
         var expectation = Expect(gatewayOrderId);
         var client = CreateClient();
         var orders = await client.FindOrdersAsync(gatewayOrderId, expectation.Mode, ct);
         var paid = TwoCheckoutOrderStatusMapper.FindPaidOrder(orders, expectation)
-            ?? throw new InvalidOperationException("2Checkout: the payment has no single complete order that checks out, so it cannot be refunded.");
+            ?? throw new InvalidOperationException(
+                "2Checkout: the payment has no single complete order that checks out, so it cannot be refunded.");
 
-        // Written before the call: if the call is made and its answer is lost, a retry must find this record and send nothing.
+        // Written before the call: if the call is made and its answer is lost, a retry must find this record.
         await _store.SetAsync(key, TwoCheckoutRefundJournal.Started(amountMinor), ct);
         try
         {
@@ -207,7 +277,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         catch (TwoCheckoutApiException ex) when (ex.IsDefiniteRefusal)
         {
             // 2Checkout proved it did nothing, so the retry may send the refund again.
-            await _store.RemoveAsync(key, ct);
+            await ForgetAsync(key, ex, ct);
             throw;
         }
 
@@ -216,62 +286,81 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         return reference;
     }
 
-    /// <summary>Answers a refund that was already recorded: the reference of a refund that is done, or a refusal to send it again.</summary>
-    /// <param name="earlier">The record kept under the refund id.</param>
-    /// <param name="amountMinor">The amount of the repeated request.</param>
-    /// <returns>The reference of the refund that is done.</returns>
-    /// <exception cref="InvalidOperationException">The refund id was used for another amount, or the earlier attempt may have reached 2Checkout and is not known to have worked.</exception>
-    private static string Repeat(TwoCheckoutRefundEntry earlier, long amountMinor)
+    /// <summary>
+    /// Removes the record of a refund 2Checkout refused. When the store cannot remove it, the refusal that made the
+    /// removal necessary would be hidden by the store's failure, so it is logged first.
+    /// </summary>
+    /// <param name="key">The store key of the refund.</param>
+    /// <param name="refusal">The refusal that proved nothing was refunded.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the record is removed.</returns>
+    private async Task ForgetAsync(string key, TwoCheckoutApiException refusal, CancellationToken ct)
     {
-        if (earlier.AmountMinor != amountMinor)
+        try
         {
-            throw new InvalidOperationException("2Checkout: this refund id was already used for another amount.");
+            await _store.RemoveAsync(key, ct);
         }
-
-        return earlier is { Progress: TwoCheckoutRefundProgress.Done, Reference: { } reference }
-            ? reference
-            : throw new InvalidOperationException(
-                "2Checkout: an earlier attempt of this refund may have reached 2Checkout, so it is not sent again. Check the order in the 2Checkout account.");
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(
+                refusal,
+                "2Checkout refused the refund ({Failure}), but its record could not be removed, so a retry is not sent",
+                refusal.Message);
+            throw;
+        }
     }
 
-    /// <summary>Builds what an order must be to count as the payment of a gateway order id, under the settings of this moment.</summary>
+    /// <summary>
+    /// Builds what an order must be to count as the payment of a gateway order id, under the settings of this moment.
+    /// </summary>
     /// <param name="gatewayOrderId">The external reference of the payment.</param>
     /// <returns>The expectation.</returns>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
     private TwoCheckoutExpectation Expect(string gatewayOrderId)
     {
-        return new TwoCheckoutExpectation(gatewayOrderId, ConfiguredMerchantCode(), ConfiguredMode(), ConfiguredCurrency());
+        return new TwoCheckoutExpectation(
+            gatewayOrderId,
+            ConfiguredMerchantCode(),
+            ConfiguredMode(),
+            ConfiguredCurrency());
     }
 
     /// <summary>
-    /// Gets the low-level client for the plugin's current settings. It holds no state beyond the credentials, so it is built
-    /// per call and a changed setting takes effect at once. This is the only place a client is built.
+    /// Gets the low-level client for the plugin's current settings. It holds no state beyond the credentials, so it is
+    /// built per call and a changed setting takes effect at once. This is the only place a client is built.
     /// </summary>
     /// <returns>A configured <see cref="ITwoCheckoutApi"/>.</returns>
-    /// <exception cref="InvalidOperationException">The merchant code or the secret key is missing, or the merchant code is not a plain word.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The merchant code or the secret key is missing, or the merchant code is not a plain word.
+    /// </exception>
     private ITwoCheckoutApi CreateClient()
     {
-        return new TwoCheckoutApiClient(
-            _http,
-            new TwoCheckoutClientOptions(ConfiguredMerchantCode(), Require(TwoCheckoutConfigKeys.SecretKey)),
-            _time,
-            _logger);
+        var options = new TwoCheckoutClientOptions(ConfiguredMerchantCode(), Require(TwoCheckoutConfigKeys.SecretKey));
+        return new TwoCheckoutApiClient(_http, options, _time, _logger);
     }
 
     /// <summary>Reads the <c>merchant_code</c> setting.</summary>
     /// <returns>The merchant code, trimmed.</returns>
-    /// <exception cref="InvalidOperationException">The setting is missing, or holds anything but letters, digits, dots, hyphens and underscores.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The setting is missing, or holds anything but letters, digits, dots, hyphens and underscores.
+    /// </exception>
     private string ConfiguredMerchantCode()
     {
         var merchantCode = Require(TwoCheckoutConfigKeys.MerchantCode);
         return TwoCheckoutIdentifiers.IsMerchantCode(merchantCode)
             ? merchantCode
-            : throw new InvalidOperationException($"2Checkout: the '{TwoCheckoutConfigKeys.MerchantCode}' setting must be 1 to {TwoCheckoutIdentifiers.MaxMerchantCodeLength} letters, digits, dots, hyphens or underscores.");
+            : throw new InvalidOperationException(
+                $"2Checkout: the '{TwoCheckoutConfigKeys.MerchantCode}' setting must be 1 to "
+                + $"{TwoCheckoutIdentifiers.MaxMerchantCodeLength} letters, digits, dots, hyphens or underscores.");
     }
 
-    /// <summary>Reads the <c>mode</c> setting; an empty one means test, so a half-configured plugin moves no real money.</summary>
+    /// <summary>
+    /// Reads the <c>mode</c> setting; an empty one means test, so a half-configured plugin moves no real money.
+    /// </summary>
     /// <returns>The mode.</returns>
-    /// <exception cref="InvalidOperationException">The setting holds something other than <c>test</c> or <c>live</c>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The setting holds something other than <c>test</c> or <c>live</c>.
+    /// </exception>
     private TwoCheckoutMode ConfiguredMode()
     {
         var raw = GetConfig(TwoCheckoutConfigKeys.Mode)?.Trim();
@@ -284,13 +373,16 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         {
             TestModeName => TwoCheckoutMode.Test,
             LiveModeName => TwoCheckoutMode.Live,
-            _ => throw new InvalidOperationException($"2Checkout: the '{TwoCheckoutConfigKeys.Mode}' setting must be '{TestModeName}' or '{LiveModeName}'."),
+            _ => throw new InvalidOperationException(
+                $"2Checkout: the '{TwoCheckoutConfigKeys.Mode}' setting must be '{TestModeName}' or '{LiveModeName}'."),
         };
     }
 
     /// <summary>Reads the <c>currency</c> setting, defaulting to US dollars.</summary>
     /// <returns>The currency.</returns>
-    /// <exception cref="InvalidOperationException">The setting names a currency this plugin does not charge in.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The setting names a currency this plugin does not charge in.
+    /// </exception>
     private TwoCheckoutCurrency ConfiguredCurrency()
     {
         var raw = GetConfig(TwoCheckoutConfigKeys.Currency);

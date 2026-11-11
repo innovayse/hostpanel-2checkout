@@ -3,7 +3,9 @@ using Hostpanel.Sdk.Plugins.Payment;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
-/// <summary>Synthetic 2Checkout answers and the routes they are served on. No real merchant, reference or payer data.</summary>
+/// <summary>
+/// Synthetic 2Checkout answers and the routes they are served on. No real merchant, reference or payer data.
+/// </summary>
 internal static class TwoCheckoutSamples
 {
     /// <summary>The path of the orders search.</summary>
@@ -38,7 +40,10 @@ internal static class TwoCheckoutSamples
         return $"/rest/6.0/orders/{refNo}/refund/";
     }
 
-    /// <summary>Builds one order as the orders search returns it. A <see langword="null"/> text or number leaves the member out.</summary>
+    /// <summary>
+    /// Builds one order as the orders search returns it. A <see langword="null"/> text or number leaves
+    /// the member out.
+    /// </summary>
     /// <param name="refNo">The reference number.</param>
     /// <param name="reference">The external reference.</param>
     /// <param name="status">The status word.</param>
@@ -75,14 +80,31 @@ internal static class TwoCheckoutSamples
         return "{" + string.Join(",", members) + "}";
     }
 
-    /// <summary>Builds the answer of the orders search.</summary>
-    /// <param name="count">The total number of matching orders the pagination reports, or <see langword="null"/> to report as many as are listed.</param>
+    /// <summary>Builds the answer of the orders search with a pagination that reports the orders listed.</summary>
     /// <param name="orders">The orders of the page, each one built with <see cref="Order"/>.</param>
     /// <returns>The JSON object.</returns>
-    public static string List(int? count = null, params string[] orders)
+    public static string List(params string[] orders)
     {
-        var total = count ?? orders.Length;
-        return $"{{\"Items\":[{string.Join(",", orders)}],\"Pagination\":{{\"Page\":1,\"Limit\":100,\"Count\":{total.ToString(CultureInfo.InvariantCulture)}}}}}";
+        return ListReporting(orders.Length, orders);
+    }
+
+    /// <summary>Builds the answer of the orders search with a pagination that reports a given total.</summary>
+    /// <param name="count">The total number of matching orders the pagination reports.</param>
+    /// <param name="orders">The orders of the page, each one built with <see cref="Order"/>.</param>
+    /// <returns>The JSON object.</returns>
+    public static string ListReporting(int count, params string[] orders)
+    {
+        var total = count.ToString(CultureInfo.InvariantCulture);
+        var pagination = $"{{\"Page\":1,\"Limit\":100,\"Count\":{total}}}";
+        return $"{{\"Items\":[{string.Join(",", orders)}],\"Pagination\":{pagination}}}";
+    }
+
+    /// <summary>Builds the answer of the orders search with no pagination at all.</summary>
+    /// <param name="orders">The orders of the page, each one built with <see cref="Order"/>.</param>
+    /// <returns>The JSON object.</returns>
+    public static string ListWithoutPagination(params string[] orders)
+    {
+        return $"{{\"Items\":[{string.Join(",", orders)}]}}";
     }
 
     /// <summary>Builds a refund error body in the shape 2Checkout gives.</summary>

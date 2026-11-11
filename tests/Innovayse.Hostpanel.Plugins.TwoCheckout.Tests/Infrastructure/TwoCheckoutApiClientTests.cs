@@ -9,9 +9,16 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Infrastructure;
 
-/// <summary>The API client on its own: how it authenticates, what it asks for, what it reads and what a failure reveals.</summary>
+/// <summary>
+/// The API client on its own: how it authenticates, what it asks for, what it reads and what a failure reveals.
+/// </summary>
 public sealed class TwoCheckoutApiClientTests
 {
+    /// <summary>The expected authentication header of a call made at the fixed time of the harness.</summary>
+    private const string ExpectedAuthentication =
+        "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" "
+        + "hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"";
+
     /// <summary>The US dollar.</summary>
     private static readonly TwoCheckoutCurrency Dollars = TwoCheckoutCurrencies.FromAlpha("USD")
         ?? throw new InvalidOperationException("USD is missing.");
@@ -34,15 +41,27 @@ public sealed class TwoCheckoutApiClientTests
     public async Task FindOrders_MapsTheOrders()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, TwoCheckoutSamples.List(null, TwoCheckoutSamples.Order()));
+        var answer = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, answer);
 
-        var orders = await Client(handler).FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None);
+        var orders = await Client(handler)
+            .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None);
 
         var order = Assert.Single(orders);
-        Assert.Equal(new TwoCheckoutOrder("999001", TwoCheckoutSamples.Reference, "COMPLETE", "TESTMERCH", "usd", 10.50m, true), order);
+        var expected = new TwoCheckoutOrder(
+            "999001",
+            TwoCheckoutSamples.Reference,
+            "COMPLETE",
+            "TESTMERCH",
+            "usd",
+            10.50m,
+            true);
+        Assert.Equal(expected, order);
     }
 
-    /// <summary>The time in the header is UTC whatever offset the clock has, and the hash is the one of that time.</summary>
+    /// <summary>
+    /// The time in the header is UTC whatever offset the clock has, and the hash is the one of that time.
+    /// </summary>
     [Fact]
     public async Task FindOrders_AuthenticationHeaderUsesUtc()
     {
@@ -50,11 +69,10 @@ public sealed class TwoCheckoutApiClientTests
         handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, TwoCheckoutSamples.List());
         var local = new DateTimeOffset(2026, 11, 12, 14, 20, 30, TimeSpan.FromHours(4));
 
-        await Client(handler, local).FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None);
+        await Client(handler, local)
+            .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None);
 
-        Assert.Equal(
-            "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"",
-            handler.Requests.Single().Headers["X-Avangate-Authentication"]);
+        Assert.Equal(ExpectedAuthentication, handler.Requests.Single().Headers["X-Avangate-Authentication"]);
     }
 
     /// <summary>The search window is counted back ninety days from the clock, across a year boundary.</summary>
@@ -63,23 +81,29 @@ public sealed class TwoCheckoutApiClientTests
     {
         var handler = new FakeHttpMessageHandler();
         handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, TwoCheckoutSamples.List());
+        var now = new DateTimeOffset(2026, 1, 5, 0, 0, 1, TimeSpan.Zero);
 
-        await Client(handler, new DateTimeOffset(2026, 1, 5, 0, 0, 1, TimeSpan.Zero))
+        await Client(handler, now)
             .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Live, CancellationToken.None);
 
-        Assert.Contains("StartDate=2025-10-07&", handler.Requests.Single().Query, StringComparison.Ordinal);
-        Assert.Contains("IncludeTestOrders=NO&", handler.Requests.Single().Query, StringComparison.Ordinal);
+        var query = handler.Requests.Single().Query;
+        Assert.Contains("StartDate=2025-10-07&", query, StringComparison.Ordinal);
+        Assert.Contains("IncludeTestOrders=NO&", query, StringComparison.Ordinal);
     }
 
-    /// <summary>A failure answer with an HTML page is raised with the status alone, and the page is not repeated.</summary>
+    /// <summary>
+    /// A failure answer with an HTML page is raised with the status alone, and the page is not repeated.
+    /// </summary>
     [Fact]
     public async Task FindOrders_HtmlErrorPage_IsRaisedWithTheStatusOnly()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.BadGateway, "<html>proxy page " + GatewayHarness.SecretKey + "</html>");
+        var page = "<html>proxy page " + GatewayHarness.SecretKey + "</html>";
+        handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.BadGateway, page);
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
-            () => Client(handler).FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None));
+            () => Client(handler)
+                .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None));
 
         Assert.Equal(HttpStatusCode.BadGateway, ex.HttpStatus);
         Assert.Null(ex.ErrorCode);
@@ -121,41 +145,5 @@ public sealed class TwoCheckoutApiClientTests
     public void Options_BlankPart_Throws(string merchantCode, string secretKey)
     {
         Assert.Throws<ArgumentException>(() => new TwoCheckoutClientOptions(merchantCode, secretKey));
-    }
-
-    /// <summary>The exception says whether a failure proves that nothing was done: only a client error or a refund that was not registered does.</summary>
-    /// <param name="kind">The name of the kind of failure.</param>
-    /// <param name="status">The HTTP status, or zero for none.</param>
-    /// <param name="expected">Whether the failure is a definite refusal.</param>
-    [Theory]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 400, true)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 401, true)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 404, true)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 422, true)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 499, true)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 408, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 429, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 500, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 503, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 302, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.Transport), 0, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.UnreadableAnswer), 0, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.IncompleteOrderList), 0, false)]
-    [InlineData(nameof(TwoCheckoutFailureKind.RefundNotDone), 0, true)]
-    public void IsDefiniteRefusal_OnlyAProofThatNothingWasDone(string kind, int status, bool expected)
-    {
-        HttpStatusCode? httpStatus = status == 0 ? null : (HttpStatusCode)status;
-
-        Assert.Equal(expected, new TwoCheckoutApiException(TwoCheckoutOperations.RefundOrder, Enum.Parse<TwoCheckoutFailureKind>(kind), httpStatus).IsDefiniteRefusal);
-    }
-
-    /// <summary>The message names the operation, the reason and the code, and nothing else.</summary>
-    [Fact]
-    public void Message_NamesTheOperationTheReasonAndTheCode()
-    {
-        var ex = new TwoCheckoutApiException(TwoCheckoutOperations.FindOrders, TwoCheckoutFailureKind.Refused, HttpStatusCode.Forbidden, "FORBIDDEN");
-
-        Assert.Equal("2Checkout find orders failed: HTTP 403 FORBIDDEN.", ex.Message);
-        Assert.Equal(TwoCheckoutOperations.FindOrders, ex.Operation);
     }
 }

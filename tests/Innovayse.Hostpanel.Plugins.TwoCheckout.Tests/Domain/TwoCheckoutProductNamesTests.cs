@@ -42,7 +42,9 @@ public sealed class TwoCheckoutProductNamesTests
     [Fact]
     public void For_LongDescription_IsCut()
     {
-        Assert.Equal(TwoCheckoutProductNames.MaxLength, TwoCheckoutProductNames.For(new string('x', 500), "INV-1").Length);
+        var name = TwoCheckoutProductNames.For(new string('x', 500), "INV-1");
+
+        Assert.Equal(TwoCheckoutProductNames.MaxLength, name.Length);
     }
 
     /// <summary>The cut never splits a surrogate pair, which would leave an invalid character in the link.</summary>

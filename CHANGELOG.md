@@ -14,6 +14,8 @@ All notable changes to this plugin are documented here. The format follows
 - Start a payment: a signed hosted ConvertPlus buy link for one dynamic product, with the host's order number as the external reference. The amount, currency and reference are signed with the buy link secret word, which is never part of the link.
 - Read the status from the REST API 6.0 orders search, authenticated with the `X-Avangate-Authentication` header. A payment is paid only when exactly one complete order carries the requested reference, the configured merchant code, the test or real flag of the mode, the configured currency and a positive amount that fits the currency without rounding. Anything unclear stays pending with a warning.
 - Refunds by amount on the complete order. The host's refund id is recorded in the plugin store before and after the call, so a retry never refunds twice and an unclear earlier attempt is raised without sending anything.
+- A refund recorded as started that an earlier attempt left unclear is sent again only when an administrator lists its id in the `refund_release_ids` setting after checking the order in the 2Checkout account.
+- The error code of a failed call is kept only as a plain code of capital letters, digits and underscores, an answer is read up to 4 MiB, and a full page of orders with no total is raised as incomplete.
 - No webhook: payments settle through the host's status polling, which reads 2Checkout's own state each time.
 - Settings: mode (test or live), merchant code, buy link secret word, API secret key, currency and refund reason, with English, Russian and Armenian labels.
 - Marketplace listing: a cover and three screenshots in `screenshots/`, with their editable sources in `design/`.

@@ -4,8 +4,8 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
 /// Builds the hosted ConvertPlus buy link the payer pays on. The link is one dynamic product with one unit. Every
-/// parameter 2Checkout requires a signature for is signed with the buy link secret word, so the payer cannot change the
-/// amount, the currency or the reference; the secret word itself is never in the link.
+/// parameter 2Checkout requires a signature for is signed with the buy link secret word, so the payer cannot change
+/// the amount, the currency or the reference; the secret word itself is never in the link.
 /// </summary>
 internal static class TwoCheckoutBuyLinks
 {
@@ -15,7 +15,9 @@ internal static class TwoCheckoutBuyLinks
     /// <summary>The parameter that names the merchant account; not signed.</summary>
     private const string MerchantParameter = "merchant";
 
-    /// <summary>The parameter that says the product is described in the link instead of the catalog; not signed.</summary>
+    /// <summary>
+    /// The parameter that says the product is described in the link instead of the catalog; not signed.
+    /// </summary>
     private const string DynamicParameter = "dynamic";
 
     /// <summary>The parameter that says the product needs no physical delivery; not signed.</summary>
@@ -95,8 +97,10 @@ internal static class TwoCheckoutBuyLinks
         }
 
         all.AddRange(signed);
-        all.Add(new KeyValuePair<string, string>(SignatureParameter, TwoCheckoutSignatures.ForBuyLink(signed, secretWord)));
+        var signature = TwoCheckoutSignatures.ForBuyLink(signed, secretWord);
+        all.Add(new KeyValuePair<string, string>(SignatureParameter, signature));
 
-        return CheckoutAddress + "?" + string.Join("&", all.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
+        var pairs = all.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value));
+        return CheckoutAddress + "?" + string.Join("&", pairs);
     }
 }

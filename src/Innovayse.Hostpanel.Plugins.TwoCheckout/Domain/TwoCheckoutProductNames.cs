@@ -14,8 +14,13 @@ internal static class TwoCheckoutProductNames
 
     /// <summary>Makes the product name.</summary>
     /// <param name="description">The host's free-form description; may be <see langword="null"/> or blank.</param>
-    /// <param name="orderNumber">The host's order number, used when there is no description; already checked by <see cref="TwoCheckoutIdentifiers.ExternalReferenceFor"/>.</param>
-    /// <returns>A single line of at most <see cref="MaxLength"/> characters with no control character and no <c>;</c>.</returns>
+    /// <param name="orderNumber">
+    /// The host's order number, used when there is no description; already checked by
+    /// <see cref="TwoCheckoutIdentifiers.ExternalReferenceFor"/>.
+    /// </param>
+    /// <returns>
+    /// A single line of at most <see cref="MaxLength"/> characters with no control character and no <c>;</c>.
+    /// </returns>
     public static string For(string? description, string orderNumber)
     {
         var name = Clean(description);
@@ -24,7 +29,10 @@ internal static class TwoCheckoutProductNames
 
     /// <summary>Turns a text into one safe line and cuts it to <see cref="MaxLength"/>.</summary>
     /// <param name="text">The text; may be <see langword="null"/>.</param>
-    /// <returns>The text with control characters and the product separator replaced by spaces, trimmed and cut, never in the middle of a surrogate pair.</returns>
+    /// <returns>
+    /// The text with control characters and the product separator replaced by spaces, trimmed and cut, never in the
+    /// middle of a surrogate pair.
+    /// </returns>
     private static string Clean(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))

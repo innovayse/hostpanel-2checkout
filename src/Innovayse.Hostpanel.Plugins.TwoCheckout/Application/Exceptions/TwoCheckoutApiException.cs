@@ -4,9 +4,9 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 
 /// <summary>
-/// A call to 2Checkout failed: 2Checkout refused it, answered with something unreadable, did not answer, or said the refund
-/// was not registered. The message names the operation, the kind of failure, the HTTP status and 2Checkout's error code, and
-/// nothing else: no response body, no credential and no payer data.
+/// A call to 2Checkout failed: 2Checkout refused it, answered with something unreadable, did not answer, or said the
+/// refund was not registered. The message names the operation, the kind of failure, the HTTP status and 2Checkout's
+/// error code, and nothing else: no response body, no credential and no payer data.
 /// </summary>
 internal sealed class TwoCheckoutApiException : Exception
 {
@@ -24,14 +24,10 @@ internal sealed class TwoCheckoutApiException : Exception
         Exception? innerException = null)
         : base(BuildMessage(operation, kind, httpStatus, errorCode), innerException)
     {
-        Operation = operation;
         Kind = kind;
         HttpStatus = httpStatus;
         ErrorCode = errorCode;
     }
-
-    /// <summary>Gets what was being done when the call failed.</summary>
-    public string Operation { get; }
 
     /// <summary>Gets why the call failed.</summary>
     public TwoCheckoutFailureKind Kind { get; }
@@ -43,9 +39,9 @@ internal sealed class TwoCheckoutApiException : Exception
     public string? ErrorCode { get; }
 
     /// <summary>
-    /// Gets whether the failure proves that the call changed nothing at 2Checkout: it said the refund was not registered, or
-    /// it refused the call with a client error. A timeout, a server error, a throttled call and an unreadable answer prove
-    /// nothing, because the call may have been carried out.
+    /// Gets whether the failure proves that the call changed nothing at 2Checkout: it said the refund was not
+    /// registered, or it refused the call with a client error. A timeout, a server error, a throttled call and an
+    /// unreadable answer prove nothing, because the call may have been carried out.
     /// </summary>
     public bool IsDefiniteRefusal =>
         Kind == TwoCheckoutFailureKind.RefundNotDone
@@ -60,7 +56,11 @@ internal sealed class TwoCheckoutApiException : Exception
     /// <param name="httpStatus">The HTTP status, or <see langword="null"/>.</param>
     /// <param name="errorCode">2Checkout's error code, or <see langword="null"/>.</param>
     /// <returns>The message.</returns>
-    private static string BuildMessage(string operation, TwoCheckoutFailureKind kind, HttpStatusCode? httpStatus, string? errorCode)
+    private static string BuildMessage(
+        string operation,
+        TwoCheckoutFailureKind kind,
+        HttpStatusCode? httpStatus,
+        string? errorCode)
     {
         var reason = kind switch
         {

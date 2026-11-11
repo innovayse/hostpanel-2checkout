@@ -18,6 +18,14 @@ internal static class TwoCheckoutConfigKeys
     /// <summary>The alphabetic ISO 4217 currency the plugin charges in.</summary>
     public const string Currency = "currency";
 
-    /// <summary>The refund reason sent with every refund; one of the reasons defined in the 2Checkout account.</summary>
+    /// <summary>
+    /// The refund reason sent with every refund; one of the reasons defined in the 2Checkout account.
+    /// </summary>
     public const string RefundReason = "refund_reason";
+
+    /// <summary>
+    /// The refund ids an administrator checked in the 2Checkout account and found not refunded there, so the plugin may
+    /// send them again after an earlier attempt left its record unclear.
+    /// </summary>
+    public const string RefundReleaseIds = "refund_release_ids";
 }

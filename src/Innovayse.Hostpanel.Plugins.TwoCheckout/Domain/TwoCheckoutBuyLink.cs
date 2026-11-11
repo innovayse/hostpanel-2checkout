@@ -6,8 +6,12 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 /// <param name="MerchantCode">The merchant code of the account; public, it is part of every buy link.</param>
 /// <param name="Currency">The currency to charge in.</param>
 /// <param name="AmountMinor">The amount in minor units; positive.</param>
-/// <param name="ProductName">The name of the one dynamic product the payer sees, free of the characters that split a product list.</param>
-/// <param name="ExternalReference">The reference that ties the order back to the host's payment; the gateway order id.</param>
+/// <param name="ProductName">
+/// The name of the one dynamic product the payer sees, free of the characters that split a product list.
+/// </param>
+/// <param name="ExternalReference">
+/// The reference that ties the order back to the host's payment; the gateway order id.
+/// </param>
 /// <param name="ReturnUrl">The https address the payer is sent back to after the purchase.</param>
 /// <param name="Mode">Whether the link asks for a test order or a real one.</param>
 internal sealed record TwoCheckoutBuyLink(

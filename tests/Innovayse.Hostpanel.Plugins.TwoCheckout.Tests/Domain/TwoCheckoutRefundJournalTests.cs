@@ -3,10 +3,15 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
-/// <summary>The record kept of every refund of the host: its key, its text and how it is read back.</summary>
+/// <summary>
+/// The record kept of every refund of the host: its key, its text, how it is read back, and which refund ids
+/// an administrator released.
+/// </summary>
 public sealed class TwoCheckoutRefundJournalTests
 {
-    /// <summary>The key is the prefix and the SHA-256 of the refund id as hex, so any id gives a valid store key.</summary>
+    /// <summary>
+    /// The key is the prefix and the SHA-256 of the refund id as hex, so any id gives a valid store key.
+    /// </summary>
     [Fact]
     public void KeyFor_HashesTheRefundId()
     {
@@ -20,7 +25,9 @@ public sealed class TwoCheckoutRefundJournalTests
     [Fact]
     public void KeyFor_DifferentIds_GiveDifferentKeys()
     {
-        var keys = new[] { "refund-1", "refund-2", "Refund-1", "refund 1", "рефанд;1" }.Select(TwoCheckoutRefundJournal.KeyFor).ToList();
+        var ids = new[] { "refund-1", "refund-2", "Refund-1", "refund 1", "рефанд;1" };
+
+        var keys = ids.Select(TwoCheckoutRefundJournal.KeyFor).ToList();
 
         Assert.Equal(keys.Count, keys.Distinct().Count());
         Assert.All(keys, key => Assert.Matches("^refund:[0-9a-f]{64}$", key));
@@ -36,7 +43,9 @@ public sealed class TwoCheckoutRefundJournalTests
         Assert.Throws<ArgumentException>(() => TwoCheckoutRefundJournal.KeyFor(refundId));
     }
 
-    /// <summary>The reference of a refund is the order number and the refund id, so a repeat answers the same reference.</summary>
+    /// <summary>
+    /// The reference of a refund is the order number and the refund id, so a repeat answers the same one.
+    /// </summary>
     [Fact]
     public void ReferenceFor_JoinsTheOrderAndTheRefundId()
     {
@@ -52,7 +61,9 @@ public sealed class TwoCheckoutRefundJournalTests
         Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Started, 525, null), entry);
     }
 
-    /// <summary>A done record reads back as done with its amount and reference, even when the reference holds the separator.</summary>
+    /// <summary>
+    /// A done record reads back as done with its amount and reference, even when the reference holds the separator.
+    /// </summary>
     [Fact]
     public void Read_DoneRecord_RoundTrips()
     {
@@ -68,7 +79,9 @@ public sealed class TwoCheckoutRefundJournalTests
         Assert.Null(TwoCheckoutRefundJournal.Read(null));
     }
 
-    /// <summary>Anything stored that the plugin did not write is raised instead of being taken for a new refund.</summary>
+    /// <summary>
+    /// Anything stored that the plugin did not write is raised instead of being taken for a new refund.
+    /// </summary>
     /// <param name="stored">The stored text.</param>
     [Theory]
     [InlineData("")]
@@ -101,5 +114,35 @@ public sealed class TwoCheckoutRefundJournalTests
 
         Assert.Matches("^[0-9a-f]{32}$", first);
         Assert.NotEqual(first, TwoCheckoutRefundJournal.NewRefundId());
+    }
+
+    /// <summary>A refund id is released when the list holds it, whatever separates the ids in the list.</summary>
+    /// <param name="releasedIds">The text of the setting.</param>
+    [Theory]
+    [InlineData("refund-1")]
+    [InlineData("refund-0\nrefund-1\nrefund-2")]
+    [InlineData("refund-0, refund-1;refund-2")]
+    [InlineData("  refund-1\r\n")]
+    public void IsReleased_IdInTheList_IsTrue(string releasedIds)
+    {
+        Assert.True(TwoCheckoutRefundJournal.IsReleased(releasedIds, "refund-1"));
+    }
+
+    /// <summary>
+    /// An id that is not in the list, a list that is empty or missing, and an id that only contains a listed
+    /// one are not released.
+    /// </summary>
+    /// <param name="releasedIds">The text of the setting.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("refund-2")]
+    [InlineData("refund-10")]
+    [InlineData("REFUND-1")]
+    [InlineData("refund-1x")]
+    public void IsReleased_IdNotInTheList_IsFalse(string? releasedIds)
+    {
+        Assert.False(TwoCheckoutRefundJournal.IsReleased(releasedIds, "refund-1"));
     }
 }

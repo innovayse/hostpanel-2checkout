@@ -1,3 +1,4 @@
+using System.Globalization;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 
@@ -28,7 +29,10 @@ public sealed class TwoCheckoutExpectationTests
         return new TwoCheckoutOrder("42", Reference, "COMPLETE", "TESTMERCH", "usd", 10.50m, true);
     }
 
-    /// <summary>An order that is the one asked for, in the right merchant, mode and currency, with a usable amount, is trusted with its reference number and amount.</summary>
+    /// <summary>
+    /// An order that is the one asked for, in the right merchant, mode and currency, with a usable amount, is trusted
+    /// with its reference number and amount.
+    /// </summary>
     [Fact]
     public void Trust_GoodOrder_ReturnsThePaidOrder()
     {
@@ -37,7 +41,10 @@ public sealed class TwoCheckoutExpectationTests
         Assert.Equal(new TwoCheckoutPaidOrder("42", 1050), paid);
     }
 
-    /// <summary>The merchant code and the currency are compared without case, because 2Checkout writes the currency in lower case.</summary>
+    /// <summary>
+    /// The merchant code and the currency are compared without case, because 2Checkout writes the currency
+    /// in lower case.
+    /// </summary>
     [Fact]
     public void Trust_CaseOfMerchantAndCurrency_DoesNotMatter()
     {
@@ -46,7 +53,9 @@ public sealed class TwoCheckoutExpectationTests
         Assert.NotNull(Expect().Trust(order));
     }
 
-    /// <summary>A live order is trusted in live mode and refused in test mode, and a test order the other way round.</summary>
+    /// <summary>
+    /// A live order is trusted in live mode and refused in test mode, and a test order the other way round.
+    /// </summary>
     [Fact]
     public void Trust_TestFlagMustMatchTheMode()
     {
@@ -67,7 +76,9 @@ public sealed class TwoCheckoutExpectationTests
         Assert.Null(Expect(TwoCheckoutMode.Live).Trust(order));
     }
 
-    /// <summary>An order with no reference number, another reference, another merchant or another currency is refused.</summary>
+    /// <summary>
+    /// An order with no reference number, another reference, another merchant or another currency is refused.
+    /// </summary>
     [Fact]
     public void Trust_WrongIdentity_IsRefused()
     {
@@ -81,7 +92,9 @@ public sealed class TwoCheckoutExpectationTests
         Assert.Null(Expect().Trust(Good() with { Currency = null }));
     }
 
-    /// <summary>The reference is compared exactly, so a reference that differs only in case is another payment.</summary>
+    /// <summary>
+    /// The reference is compared exactly, so a reference that differs only in case is another payment.
+    /// </summary>
     [Fact]
     public void Trust_ReferenceCase_Matters()
     {
@@ -97,7 +110,7 @@ public sealed class TwoCheckoutExpectationTests
     [InlineData("10.505")]
     public void Trust_UnusableAmount_IsRefused(string? amount)
     {
-        var value = amount is null ? (decimal?)null : decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture);
+        var value = amount is null ? (decimal?)null : decimal.Parse(amount, CultureInfo.InvariantCulture);
 
         Assert.Null(Expect().Trust(Good() with { NetDiscountedPrice = value }));
     }

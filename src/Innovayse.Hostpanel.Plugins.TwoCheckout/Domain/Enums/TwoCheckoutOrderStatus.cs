@@ -1,8 +1,8 @@
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 
 /// <summary>
-/// The status of a 2Checkout order (<c>PENDING</c>, <c>AUTHRECEIVED</c>, <c>COMPLETE</c>, <c>CANCELED</c>, <c>REVERSED</c>,
-/// <c>REFUND</c>). Read with <see cref="TwoCheckoutWire.Parse{TEnum}"/>. Values start at 1.
+/// The status of a 2Checkout order (<c>PENDING</c>, <c>AUTHRECEIVED</c>, <c>COMPLETE</c>, <c>CANCELED</c>,
+/// <c>REVERSED</c>, <c>REFUND</c>). Read with <see cref="TwoCheckoutWire.Parse{TEnum}"/>. Values start at 1.
 /// </summary>
 internal enum TwoCheckoutOrderStatus
 {

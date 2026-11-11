@@ -6,15 +6,18 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
-/// The record the plugin keeps of every refund it makes under a refund id of the host. 2Checkout has no idempotency key for a
-/// refund and its order does not report how much was refunded, so a retry cannot be told from a new refund by asking 2Checkout.
-/// The plugin writes <see cref="TwoCheckoutRefundProgress.Started"/> before it calls 2Checkout and
-/// <see cref="TwoCheckoutRefundProgress.Done"/> after, and a retry reads the record first. This type writes and reads the text
-/// that is stored; the store itself is the host's.
+/// The record the plugin keeps of every refund it makes under a refund id of the host. 2Checkout has no idempotency
+/// key for a refund and its order does not report how much was refunded, so a retry cannot be told from a new refund
+/// by asking 2Checkout. The plugin writes <see cref="TwoCheckoutRefundProgress.Started"/> before it calls 2Checkout and
+/// <see cref="TwoCheckoutRefundProgress.Done"/> after, and a retry reads the record first. This type writes and reads
+/// the text that is stored, and reads the list of refund ids an administrator released; the store itself belongs to
+/// the host.
 /// </summary>
 internal static class TwoCheckoutRefundJournal
 {
-    /// <summary>The start of every key, so the plugin's refund records are told apart from anything else it may keep.</summary>
+    /// <summary>
+    /// The start of every key, so the plugin's refund records are told apart from anything else it keeps.
+    /// </summary>
     private const string KeyPrefix = "refund:";
 
     /// <summary>The character that separates the parts of a stored record.</summary>
@@ -35,14 +38,23 @@ internal static class TwoCheckoutRefundJournal
     /// <summary>The format that writes a GUID as 32 digits with no separators.</summary>
     private const string GuidFormat = "N";
 
-    /// <summary>Makes the id of a refund the host gave no id for, so it is recorded like any other and never matches an earlier one.</summary>
+    /// <summary>The characters that separate the refund ids in the list of released refunds.</summary>
+    private static readonly char[] ReleaseSeparators = [',', ';', ' ', '\t', '\r', '\n'];
+
+    /// <summary>
+    /// Makes the id of a refund the host gave no id for, so it is recorded like any other and never matches
+    /// an earlier one.
+    /// </summary>
     /// <returns>A new random id of 32 hex digits.</returns>
     public static string NewRefundId()
     {
         return Guid.NewGuid().ToString(GuidFormat);
     }
 
-    /// <summary>Gets the store key of a refund. The refund id is hashed, so a key is always a valid store key whatever the id holds.</summary>
+    /// <summary>
+    /// Gets the store key of a refund. The refund id is hashed, so a key is always a valid store key
+    /// whatever the id holds.
+    /// </summary>
     /// <param name="refundId">The host's stable refund id.</param>
     /// <returns>The key, <c>refund:</c> followed by the SHA-256 of the id as lower-case hex.</returns>
     public static string KeyFor(string refundId)
@@ -52,7 +64,9 @@ internal static class TwoCheckoutRefundJournal
         return KeyPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refundId))).ToLowerInvariant();
     }
 
-    /// <summary>Gets the gateway reference of a refund: the reference number of the order and the host's refund id.</summary>
+    /// <summary>
+    /// Gets the gateway reference of a refund: the reference number of the order and the host's refund id.
+    /// </summary>
     /// <param name="refNo">The 2Checkout reference number of the refunded order.</param>
     /// <param name="refundId">The host's stable refund id.</param>
     /// <returns>The reference, the same for every repeat of the refund.</returns>
@@ -86,7 +100,9 @@ internal static class TwoCheckoutRefundJournal
     /// <summary>Reads a stored record.</summary>
     /// <param name="stored">The stored text; <see langword="null"/> when nothing is stored under the key.</param>
     /// <returns>The record, or <see langword="null"/> when nothing is stored.</returns>
-    /// <exception cref="InvalidOperationException">Something is stored that this plugin did not write, so the refund cannot be told from a new one.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Something is stored that this plugin did not write, so the refund cannot be told from a new one.
+    /// </exception>
     public static TwoCheckoutRefundEntry? Read(string? stored)
     {
         if (stored is null)
@@ -110,6 +126,26 @@ internal static class TwoCheckoutRefundJournal
             return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Done, doneAmount, parts[2]);
         }
 
-        throw new InvalidOperationException("2Checkout: the record kept for this refund is not one this plugin wrote, so a repeat cannot be told from a new refund.");
+        throw new InvalidOperationException(
+            "2Checkout: the record kept for this refund is not one this plugin wrote, "
+            + "so a repeat cannot be told from a new refund.");
+    }
+
+    /// <summary>
+    /// Tells whether an administrator released a refund id: checked in 2Checkout and found not refunded there.
+    /// </summary>
+    /// <param name="releasedIds">
+    /// The text of the <c>refund_release_ids</c> setting: refund ids separated by commas, semicolons or white space;
+    /// may be <see langword="null"/>.
+    /// </param>
+    /// <param name="refundId">The host's stable refund id.</param>
+    /// <returns><see langword="true"/> when the id is in the list, compared exactly.</returns>
+    public static bool IsReleased(string? releasedIds, string refundId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(refundId);
+
+        return releasedIds is not null
+            && releasedIds.Split(ReleaseSeparators, StringSplitOptions.RemoveEmptyEntries)
+                .Contains(refundId, StringComparer.Ordinal);
     }
 }
