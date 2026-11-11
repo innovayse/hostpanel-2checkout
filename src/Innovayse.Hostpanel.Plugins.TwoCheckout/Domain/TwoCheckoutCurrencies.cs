@@ -8,6 +8,9 @@ internal static class TwoCheckoutCurrencies
     /// <summary>The decimal places of every currency except the ones listed with none.</summary>
     private const int CommonExponent = 2;
 
+    /// <summary>The decimal places of a currency whose amounts are whole units, such as the yen.</summary>
+    private const int NoDecimals = 0;
+
     /// <summary>
     /// Gets every currency the <c>currency</c> setting offers, in the order of their alphabetic codes.
     /// </summary>
@@ -27,7 +30,7 @@ internal static class TwoCheckoutCurrencies
         new("HUF", "348", CommonExponent),
         new("ILS", "376", CommonExponent),
         new("INR", "356", CommonExponent),
-        new("JPY", "392", 0),
+        new("JPY", "392", NoDecimals),
         new("MXN", "484", CommonExponent),
         new("MYR", "458", CommonExponent),
         new("NOK", "578", CommonExponent),

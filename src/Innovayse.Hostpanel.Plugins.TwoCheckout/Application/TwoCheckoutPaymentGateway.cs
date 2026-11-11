@@ -95,6 +95,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     public string CurrencyCode => ConfiguredCurrency().Numeric;
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// The return address is not an absolute https address, or the order number cannot become an external reference.
     /// </exception>
@@ -129,6 +130,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     }
 
     /// <inheritdoc/>
+    /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is null, empty or white space.</exception>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
     /// <exception cref="TwoCheckoutApiException">
     /// 2Checkout refused the call or could not be reached; the host asks again.
@@ -156,6 +158,15 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// This overload carries no refund id, so every call is a new refund: two refunds of the same amount are both
     /// legitimate. The host calls <see cref="RefundAsync(RefundInstruction, CancellationToken)"/> instead.
     /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is not above zero.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The payment has no single complete order that checks out, the record kept for the refund is unreadable, or a
+    /// setting is missing or not understood.
+    /// </exception>
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the refund or could not be reached, or did not register the refund.
+    /// </exception>
     public async Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
         return await RefundCoreAsync(gatewayOrderId, amountMinor, TwoCheckoutRefundJournal.NewRefundId(), ct);
@@ -166,11 +177,14 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <para>
     /// 2Checkout has no idempotency key for a refund and its order does not report what was refunded, so the host's
     /// <see cref="RefundInstruction.RefundId"/> is recorded in the plugin's store: before the call as started, after
-    /// it as done with the reference of the refund. A retry finds the record first. A done record answers its
-    /// reference without calling 2Checkout. A started record means an earlier attempt may or may not have reached
-    /// 2Checkout, so nothing is sent again and the refund is raised for an administrator to check in the 2Checkout
-    /// account. When the order was not refunded there, the administrator adds the refund id to the
-    /// <c>refund_release_ids</c> setting, and the next retry sends the refund.
+    /// it as done with the reference of the refund. Every record carries the number of the attempt, which grows with
+    /// each new attempt of the refund id. A retry finds the record first. A done record answers its reference without
+    /// calling 2Checkout. A started record means the attempt may or may not have reached 2Checkout, so nothing is sent
+    /// again and the refund is raised for an administrator to check in the 2Checkout account. When the order was not
+    /// refunded there, the administrator adds the entry the message names (<c>refund-id@attempt</c>) to the
+    /// <c>refund_release_ids</c> setting, and the next retry sends the refund as the next attempt. The entry names
+    /// one attempt, so it can never release a later one. A refund id that holds a comma, a semicolon or white space
+    /// cannot be listed, so an unclear attempt of such a refund cannot be released.
     /// </para>
     /// <para>
     /// <see cref="RefundInstruction.AlreadyRefundedMinor"/> is not used, because 2Checkout does not report a refunded
@@ -181,6 +195,21 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// The plugin relies on the host's claim lease, which lets one attempt of a refund id run at a time.
     /// </para>
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// The refund id or the gateway order id of the instruction is empty.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The amount of the instruction is not above zero.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
+    /// released, the record kept for it is unreadable, the payment has no single complete order that checks out, or a
+    /// setting is missing or not understood.
+    /// </exception>
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the refund or could not be reached, or did not register the refund.
+    /// </exception>
     public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
@@ -190,28 +219,31 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         return await RefundCoreAsync(instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, ct);
     }
 
-    /// <summary>Answers a refund that was already recorded: its reference when done, otherwise a refusal.</summary>
-    /// <param name="earlier">The record kept under the refund id.</param>
-    /// <param name="amountMinor">The amount of the repeated request.</param>
-    /// <param name="refundId">The host's stable refund id, which the refusal names for the administrator.</param>
-    /// <returns>The reference of the refund that is done.</returns>
+    /// <summary>
+    /// Lets a started record through only when an administrator released its attempt, so the refund may be sent
+    /// again; otherwise names the entry that releases it.
+    /// </summary>
+    /// <param name="earlier">The started record kept under the refund id.</param>
+    /// <param name="refundId">The host's stable refund id.</param>
     /// <exception cref="InvalidOperationException">
-    /// The refund id was used for another amount, or the earlier attempt may have reached 2Checkout and is not known
-    /// to have worked.
+    /// The attempt of the record may have reached 2Checkout and is not released.
     /// </exception>
-    private static string Repeat(TwoCheckoutRefundEntry earlier, long amountMinor, string refundId)
+    private void EnsureReleased(TwoCheckoutRefundEntry earlier, string refundId)
     {
-        if (earlier.AmountMinor != amountMinor)
+        var entry = TwoCheckoutRefundJournal.ReleaseEntryFor(refundId, earlier.Attempt);
+        var releasedEntries = GetConfig(TwoCheckoutConfigKeys.RefundReleaseIds);
+        if (!TwoCheckoutRefundJournal.IsReleased(releasedEntries, refundId, earlier.Attempt))
         {
-            throw new InvalidOperationException("2Checkout: this refund id was already used for another amount.");
+            throw new InvalidOperationException(
+                $"2Checkout: attempt {earlier.Attempt} of refund {refundId} may have reached 2Checkout, so it is not "
+                + "sent again. Check the order in the 2Checkout account. When it was not refunded there, add "
+                + $"'{entry}' to the '{TwoCheckoutConfigKeys.RefundReleaseIds}' setting; the entry releases this "
+                + "attempt only. When it was refunded there, record the refund in the host as a manual refund.");
         }
 
-        return earlier is { Progress: TwoCheckoutRefundProgress.Done, Reference: { } reference }
-            ? reference
-            : throw new InvalidOperationException(
-                $"2Checkout: an earlier attempt of refund {refundId} may have reached 2Checkout, so it is not sent "
-                + "again. Check the order in the 2Checkout account; when it was not refunded there, add the refund "
-                + $"id to the '{TwoCheckoutConfigKeys.RefundReleaseIds}' setting.");
+        _logger.LogWarning(
+            "2Checkout refund attempt {Entry} was released by an administrator after an unclear attempt, so it is sent",
+            entry);
     }
 
     /// <summary>Refunds a completed order of a paid payment.</summary>
@@ -223,9 +255,9 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is not above zero.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout, the
-    /// record kept for it is unreadable, the payment has no single complete order that checks out, or a setting is
-    /// missing or not understood.
+    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
+    /// released, the record kept for it is unreadable, the payment has no single complete order that checks out, or a
+    /// setting is missing or not understood.
     /// </exception>
     /// <exception cref="TwoCheckoutApiException">
     /// 2Checkout refused the refund or could not be reached, or did not register the refund.
@@ -246,19 +278,27 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         }
 
         var key = TwoCheckoutRefundJournal.KeyFor(refundId);
+        var attempt = TwoCheckoutRefundJournal.FirstAttempt;
         if (TwoCheckoutRefundJournal.Read(await _store.GetAsync(key, ct)) is { } earlier)
         {
-            var released = earlier.Progress == TwoCheckoutRefundProgress.Started
-                && TwoCheckoutRefundJournal.IsReleased(GetConfig(TwoCheckoutConfigKeys.RefundReleaseIds), refundId);
-            if (!released)
+            // A refused attempt sent nothing, so any amount may follow it; every other record binds the refund id.
+            if (earlier.Progress != TwoCheckoutRefundProgress.Refused)
             {
-                return Repeat(earlier, amountMinor, refundId);
+                if (earlier.AmountMinor != amountMinor)
+                {
+                    throw new InvalidOperationException(
+                        "2Checkout: this refund id was already used for another amount.");
+                }
+
+                if (earlier is { Progress: TwoCheckoutRefundProgress.Done, Reference: { } done })
+                {
+                    return done;
+                }
+
+                EnsureReleased(earlier, refundId);
             }
 
-            _logger.LogWarning(
-                "2Checkout refund {RefundId} was released by an administrator after an unclear attempt, so it is sent",
-                refundId);
-            await _store.RemoveAsync(key, ct);
+            attempt = earlier.Attempt + 1;
         }
 
         var expectation = Expect(gatewayOrderId);
@@ -268,43 +308,52 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
             ?? throw new InvalidOperationException(
                 "2Checkout: the payment has no single complete order that checks out, so it cannot be refunded.");
 
-        // Written before the call: if the call is made and its answer is lost, a retry must find this record.
-        await _store.SetAsync(key, TwoCheckoutRefundJournal.Started(amountMinor), ct);
+        // Written before the call: if the call is made and its answer is lost, a retry must find this record. It
+        // replaces the record of the earlier attempt in one write, so the store never holds a gap.
+        await _store.SetAsync(key, TwoCheckoutRefundJournal.Started(amountMinor, attempt), ct);
         try
         {
             await client.RefundOrderAsync(paid.RefNo, amountMinor, expectation.Currency, ConfiguredRefundReason(), ct);
         }
         catch (TwoCheckoutApiException ex) when (ex.IsDefiniteRefusal)
         {
-            // 2Checkout proved it did nothing, so the retry may send the refund again.
-            await ForgetAsync(key, ex, ct);
+            // 2Checkout proved it did nothing, so the retry may send the refund again, as the next attempt.
+            await RecordRefusalAsync(key, amountMinor, attempt, ex, ct);
             throw;
         }
 
         var reference = TwoCheckoutRefundJournal.ReferenceFor(paid.RefNo, refundId);
-        await _store.SetAsync(key, TwoCheckoutRefundJournal.Done(amountMinor, reference), ct);
+        await _store.SetAsync(key, TwoCheckoutRefundJournal.Done(amountMinor, attempt, reference), ct);
         return reference;
     }
 
     /// <summary>
-    /// Removes the record of a refund 2Checkout refused. When the store cannot remove it, the refusal that made the
-    /// removal necessary would be hidden by the store's failure, so it is logged first.
+    /// Records that 2Checkout refused an attempt. When the store cannot be written, the refusal that made the write
+    /// necessary would be hidden by the store's failure, so it is logged first.
     /// </summary>
     /// <param name="key">The store key of the refund.</param>
+    /// <param name="amountMinor">The amount of the refund, in minor units.</param>
+    /// <param name="attempt">The number of the attempt that was refused.</param>
     /// <param name="refusal">The refusal that proved nothing was refunded.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>A task that completes when the record is removed.</returns>
-    private async Task ForgetAsync(string key, TwoCheckoutApiException refusal, CancellationToken ct)
+    /// <returns>A task that completes when the record is written.</returns>
+    private async Task RecordRefusalAsync(
+        string key,
+        long amountMinor,
+        int attempt,
+        TwoCheckoutApiException refusal,
+        CancellationToken ct)
     {
         try
         {
-            await _store.RemoveAsync(key, ct);
+            await _store.SetAsync(key, TwoCheckoutRefundJournal.Refused(amountMinor, attempt), ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
+            // A cancelled call is the caller's own decision, not a store fault, so it is passed on without this line.
             _logger.LogError(
-                refusal,
-                "2Checkout refused the refund ({Failure}), but its record could not be removed, so a retry is not sent",
+                "2Checkout refused the refund ({Failure}), but the refusal could not be recorded, "
+                + "so a retry is not sent",
                 refusal.Message);
             throw;
         }

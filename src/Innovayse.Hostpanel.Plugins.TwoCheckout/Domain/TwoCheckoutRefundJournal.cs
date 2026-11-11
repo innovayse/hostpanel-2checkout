@@ -9,12 +9,16 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 /// The record the plugin keeps of every refund it makes under a refund id of the host. 2Checkout has no idempotency
 /// key for a refund and its order does not report how much was refunded, so a retry cannot be told from a new refund
 /// by asking 2Checkout. The plugin writes <see cref="TwoCheckoutRefundProgress.Started"/> before it calls 2Checkout and
-/// <see cref="TwoCheckoutRefundProgress.Done"/> after, and a retry reads the record first. This type writes and reads
-/// the text that is stored, and reads the list of refund ids an administrator released; the store itself belongs to
-/// the host.
+/// <see cref="TwoCheckoutRefundProgress.Done"/> after, and a retry reads the record first. Every record carries the
+/// number of the attempt it belongs to, which only grows for a refund id; an administrator releases one attempt by
+/// naming it, so a release can never apply to a later attempt. This type writes and reads the text that is stored, and
+/// reads the list of attempts an administrator released; the store itself belongs to the host.
 /// </summary>
 internal static class TwoCheckoutRefundJournal
 {
+    /// <summary>The number of the first attempt of a refund id.</summary>
+    public const int FirstAttempt = 1;
+
     /// <summary>
     /// The start of every key, so the plugin's refund records are told apart from anything else it keeps.
     /// </summary>
@@ -23,22 +27,30 @@ internal static class TwoCheckoutRefundJournal
     /// <summary>The character that separates the parts of a stored record.</summary>
     private const char Separator = ';';
 
+    /// <summary>The character between a refund id and an attempt number in a released entry.</summary>
+    private const char AttemptMark = '@';
+
     /// <summary>The word that marks a refund as started.</summary>
     private const string StartedWord = "started";
+
+    /// <summary>The word that marks a refund as refused by 2Checkout, which proved it did nothing.</summary>
+    private const string RefusedWord = "refused";
 
     /// <summary>The word that marks a refund as done.</summary>
     private const string DoneWord = "done";
 
-    /// <summary>The number of parts of a started record: the word and the amount.</summary>
-    private const int StartedParts = 2;
+    /// <summary>The number of parts of a started or refused record: the word, the amount and the attempt.</summary>
+    private const int AttemptParts = 3;
 
-    /// <summary>The number of parts of a done record: the word, the amount and the reference.</summary>
-    private const int DoneParts = 3;
+    /// <summary>
+    /// The number of parts of a done record: the word, the amount, the attempt and the reference.
+    /// </summary>
+    private const int DoneParts = 4;
 
     /// <summary>The format that writes a GUID as 32 digits with no separators.</summary>
     private const string GuidFormat = "N";
 
-    /// <summary>The characters that separate the refund ids in the list of released refunds.</summary>
+    /// <summary>The characters that separate the entries in the list of released attempts.</summary>
     private static readonly char[] ReleaseSeparators = [',', ';', ' ', '\t', '\r', '\n'];
 
     /// <summary>
@@ -57,6 +69,7 @@ internal static class TwoCheckoutRefundJournal
     /// </summary>
     /// <param name="refundId">The host's stable refund id.</param>
     /// <returns>The key, <c>refund:</c> followed by the SHA-256 of the id as lower-case hex.</returns>
+    /// <exception cref="ArgumentException"><paramref name="refundId"/> is null, empty or white space.</exception>
     public static string KeyFor(string refundId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refundId);
@@ -70,6 +83,9 @@ internal static class TwoCheckoutRefundJournal
     /// <param name="refNo">The 2Checkout reference number of the refunded order.</param>
     /// <param name="refundId">The host's stable refund id.</param>
     /// <returns>The reference, the same for every repeat of the refund.</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="refNo"/> or <paramref name="refundId"/> is null, empty or white space.
+    /// </exception>
     public static string ReferenceFor(string refNo, string refundId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refNo);
@@ -78,23 +94,38 @@ internal static class TwoCheckoutRefundJournal
         return refNo + "-" + refundId;
     }
 
-    /// <summary>Writes the record of a refund that is about to be sent.</summary>
+    /// <summary>Writes the record of a refund attempt that is about to be sent.</summary>
     /// <param name="amountMinor">The amount of the refund, in minor units.</param>
+    /// <param name="attempt">The number of the attempt, from <see cref="FirstAttempt"/>.</param>
     /// <returns>The text to store.</returns>
-    public static string Started(long amountMinor)
+    public static string Started(long amountMinor, int attempt)
     {
-        return string.Join(Separator, StartedWord, amountMinor.ToString(CultureInfo.InvariantCulture));
+        return Write(StartedWord, amountMinor, attempt);
+    }
+
+    /// <summary>
+    /// Writes the record of a refund attempt that 2Checkout refused, which proved it did nothing, so the next attempt
+    /// may be sent.
+    /// </summary>
+    /// <param name="amountMinor">The amount of the refund, in minor units.</param>
+    /// <param name="attempt">The number of the attempt that was refused.</param>
+    /// <returns>The text to store.</returns>
+    public static string Refused(long amountMinor, int attempt)
+    {
+        return Write(RefusedWord, amountMinor, attempt);
     }
 
     /// <summary>Writes the record of a refund that 2Checkout registered.</summary>
     /// <param name="amountMinor">The amount of the refund, in minor units.</param>
+    /// <param name="attempt">The number of the attempt that 2Checkout registered.</param>
     /// <param name="reference">The gateway reference of the refund.</param>
     /// <returns>The text to store.</returns>
-    public static string Done(long amountMinor, string reference)
+    /// <exception cref="ArgumentException"><paramref name="reference"/> is null, empty or white space.</exception>
+    public static string Done(long amountMinor, int attempt, string reference)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
 
-        return string.Join(Separator, DoneWord, amountMinor.ToString(CultureInfo.InvariantCulture), reference);
+        return Write(DoneWord, amountMinor, attempt) + Separator + reference;
     }
 
     /// <summary>Reads a stored record.</summary>
@@ -111,19 +142,22 @@ internal static class TwoCheckoutRefundJournal
         }
 
         var parts = stored.Split(Separator, DoneParts);
-        if (parts.Length == StartedParts
-            && parts[0] == StartedWord
-            && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var startedAmount))
+        if (parts.Length >= AttemptParts && TryReadNumbers(parts[1], parts[2], out var amount, out var attempt))
         {
-            return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Started, startedAmount, null);
-        }
+            if (parts.Length == AttemptParts && parts[0] == StartedWord)
+            {
+                return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Started, amount, attempt, null);
+            }
 
-        if (parts.Length == DoneParts
-            && parts[0] == DoneWord
-            && parts[2].Length > 0
-            && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var doneAmount))
-        {
-            return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Done, doneAmount, parts[2]);
+            if (parts.Length == AttemptParts && parts[0] == RefusedWord)
+            {
+                return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Refused, amount, attempt, null);
+            }
+
+            if (parts.Length == DoneParts && parts[0] == DoneWord && parts[3].Length > 0)
+            {
+                return new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Done, amount, attempt, parts[3]);
+            }
         }
 
         throw new InvalidOperationException(
@@ -132,20 +166,68 @@ internal static class TwoCheckoutRefundJournal
     }
 
     /// <summary>
-    /// Tells whether an administrator released a refund id: checked in 2Checkout and found not refunded there.
+    /// Gets the entry an administrator adds to the list of released attempts to release one attempt of a refund.
     /// </summary>
-    /// <param name="releasedIds">
-    /// The text of the <c>refund_release_ids</c> setting: refund ids separated by commas, semicolons or white space;
-    /// may be <see langword="null"/>.
+    /// <param name="refundId">
+    /// The host's stable refund id. An id that holds a comma, a semicolon or white space cannot be listed, because
+    /// those separate the entries, so an attempt of such a refund cannot be released.
     /// </param>
-    /// <param name="refundId">The host's stable refund id.</param>
-    /// <returns><see langword="true"/> when the id is in the list, compared exactly.</returns>
-    public static bool IsReleased(string? releasedIds, string refundId)
+    /// <param name="attempt">The number of the attempt to release.</param>
+    /// <returns>The entry, the refund id, <c>@</c> and the attempt number.</returns>
+    /// <exception cref="ArgumentException"><paramref name="refundId"/> is null, empty or white space.</exception>
+    public static string ReleaseEntryFor(string refundId, int attempt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refundId);
 
-        return releasedIds is not null
-            && releasedIds.Split(ReleaseSeparators, StringSplitOptions.RemoveEmptyEntries)
-                .Contains(refundId, StringComparer.Ordinal);
+        return refundId + AttemptMark + attempt.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Tells whether an administrator released one attempt of a refund: checked in 2Checkout and found not refunded
+    /// there.
+    /// </summary>
+    /// <param name="releasedEntries">
+    /// The text of the <c>refund_release_ids</c> setting: entries from <see cref="ReleaseEntryFor"/> separated by
+    /// commas, semicolons or white space; may be <see langword="null"/>.
+    /// </param>
+    /// <param name="refundId">The host's stable refund id.</param>
+    /// <param name="attempt">The number of the attempt that is unclear.</param>
+    /// <returns><see langword="true"/> when the entry of that attempt is in the list, compared exactly.</returns>
+    /// <exception cref="ArgumentException"><paramref name="refundId"/> is null, empty or white space.</exception>
+    public static bool IsReleased(string? releasedEntries, string refundId, int attempt)
+    {
+        var entry = ReleaseEntryFor(refundId, attempt);
+
+        return releasedEntries is not null
+            && releasedEntries.Split(ReleaseSeparators, StringSplitOptions.RemoveEmptyEntries)
+                .Contains(entry, StringComparer.Ordinal);
+    }
+
+    /// <summary>Writes the part of a record every state shares: the word, the amount and the attempt.</summary>
+    /// <param name="word">The word that names the state.</param>
+    /// <param name="amountMinor">The amount of the refund, in minor units.</param>
+    /// <param name="attempt">The number of the attempt.</param>
+    /// <returns>The text.</returns>
+    private static string Write(string word, long amountMinor, int attempt)
+    {
+        return string.Join(
+            Separator,
+            word,
+            amountMinor.ToString(CultureInfo.InvariantCulture),
+            attempt.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Reads the amount and the attempt of a stored record.</summary>
+    /// <param name="amountText">The stored amount.</param>
+    /// <param name="attemptText">The stored attempt number.</param>
+    /// <param name="amount">The amount, when both are numbers.</param>
+    /// <param name="attempt">The attempt number, when both are numbers and the attempt is at least the first.</param>
+    /// <returns><see langword="true"/> when both were read.</returns>
+    private static bool TryReadNumbers(string amountText, string attemptText, out long amount, out int attempt)
+    {
+        attempt = 0;
+        return long.TryParse(amountText, NumberStyles.None, CultureInfo.InvariantCulture, out amount)
+            && int.TryParse(attemptText, NumberStyles.None, CultureInfo.InvariantCulture, out attempt)
+            && attempt >= FirstAttempt;
     }
 }

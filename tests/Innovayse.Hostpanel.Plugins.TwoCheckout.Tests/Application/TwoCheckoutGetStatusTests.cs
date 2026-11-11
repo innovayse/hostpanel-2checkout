@@ -6,6 +6,7 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application;
@@ -275,8 +276,7 @@ public sealed class TwoCheckoutGetStatusTests
     [InlineData(UnusableOrderScenario.NegativePrice)]
     [InlineData(UnusableOrderScenario.PriceNeedingRounding)]
     [InlineData(UnusableOrderScenario.PriceTooLarge)]
-    public async Task GetStatus_CompleteOrderThatDoesNotCheckOut_IsPendingWithAWarning(
-        UnusableOrderScenario scenario)
+    public async Task GetStatus_CompleteOrderThatDoesNotCheckOut_IsPendingWithAWarning(UnusableOrderScenario scenario)
     {
         var harness = Serving(TwoCheckoutSamples.List(UnusableOrder(scenario)));
 
@@ -472,7 +472,7 @@ public sealed class TwoCheckoutGetStatusTests
     public async Task GetStatus_IncompleteList_IsRaised()
     {
         var order = TwoCheckoutSamples.Order(status: "CANCELED");
-        var harness = Serving(TwoCheckoutSamples.ListReporting(101, order));
+        var harness = Serving(TwoCheckoutSamples.ListReporting(TwoCheckoutEndpoints.OrdersPerPage + 1, order));
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
 
@@ -485,7 +485,8 @@ public sealed class TwoCheckoutGetStatusTests
     [Fact]
     public async Task GetStatus_FullPageWithoutPagination_IsRaised()
     {
-        var orders = Enumerable.Repeat(TwoCheckoutSamples.Order(status: "CANCELED"), 100).ToArray();
+        var order = TwoCheckoutSamples.Order(status: "CANCELED");
+        var orders = Enumerable.Repeat(order, TwoCheckoutEndpoints.OrdersPerPage).ToArray();
         var harness = Serving(TwoCheckoutSamples.ListWithoutPagination(orders));
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));

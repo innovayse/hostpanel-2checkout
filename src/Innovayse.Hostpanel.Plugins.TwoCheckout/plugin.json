@@ -125,8 +125,8 @@
       "setting.currency.help": "The one currency this plugin charges in. Invoices in any other currency are not offered 2Checkout.",
       "setting.refundReason": "Refund reason",
       "setting.refundReason.help": "The reason sent with every refund. It must be one of the refund reasons defined in your 2Checkout account.",
-      "setting.refundReleaseIds": "Released refund ids",
-      "setting.refundReleaseIds.help": "Refund ids that an earlier attempt left unclear and that you checked in the 2Checkout account and found not refunded there. One per line. The next retry of each id sends the refund. Remove an id after its refund is made."
+      "setting.refundReleaseIds": "Released refund attempts",
+      "setting.refundReleaseIds.help": "Attempts of a refund that an earlier try left unclear and that you checked in the 2Checkout account and found not refunded there. One entry per line, exactly as the error message shows it: the refund id, @ and the attempt number. The next retry sends the refund. An entry releases that one attempt only, so it can stay or be removed; it never applies to a later attempt."
     },
     "ru": {
       "setting.mode": "Режим",
@@ -143,8 +143,8 @@
       "setting.currency.help": "Единственная валюта, в которой плагин принимает платежи. Счета в другой валюте не получают 2Checkout.",
       "setting.refundReason": "Причина возврата",
       "setting.refundReason.help": "Причина, которая отправляется с каждым возвратом. Она должна быть одной из причин возврата, заданных в вашем аккаунте 2Checkout.",
-      "setting.refundReleaseIds": "Разрешённые id возвратов",
-      "setting.refundReleaseIds.help": "Id возвратов, которые прошлая попытка оставила неясными и которые вы проверили в аккаунте 2Checkout и не нашли там возвращёнными. По одному в строке. Следующая повторная попытка каждого id отправит возврат. Удалите id после того, как возврат сделан."
+      "setting.refundReleaseIds": "Разрешённые попытки возврата",
+      "setting.refundReleaseIds.help": "Попытки возврата, которые прошлая попытка оставила неясными и которые вы проверили в аккаунте 2Checkout и не нашли там возвращёнными. По одной записи в строке, точно как в сообщении об ошибке: id возврата, @ и номер попытки. Следующая повторная попытка отправит возврат. Запись разрешает только эту попытку, поэтому её можно оставить или удалить; к следующей попытке она не применяется."
     },
     "hy": {
       "setting.mode": "Ռեժիմ",
@@ -161,8 +161,8 @@
       "setting.currency.help": "Միակ արժույթը, որով plugin-ը վճարում է ընդունում։ Այլ արժույթով հաշիվներին 2Checkout չի առաջարկվում։",
       "setting.refundReason": "Վերադարձի պատճառ",
       "setting.refundReason.help": "Պատճառը, որն ուղարկվում է յուրաքանչյուր վերադարձի հետ։ Այն պետք է լինի ձեր 2Checkout հաշվում սահմանված վերադարձի պատճառներից մեկը։",
-      "setting.refundReleaseIds": "Թույլատրված վերադարձի id-ներ",
-      "setting.refundReleaseIds.help": "Վերադարձի id-ներ, որոնք նախորդ փորձը թողել է անհասկանալի և որոնք դուք ստուգել եք 2Checkout հաշվում ու այնտեղ վերադարձված չեք գտել։ Մեկական տողում։ Յուրաքանչյուր id-ի հաջորդ կրկնությունը կուղարկի վերադարձը։ Վերադարձը կատարվելուց հետո id-ն հեռացրեք։"
+      "setting.refundReleaseIds": "Թույլատրված վերադարձի փորձեր",
+      "setting.refundReleaseIds.help": "Վերադարձի փորձեր, որոնք նախորդ փորձը թողել է անհասկանալի և որոնք դուք ստուգել եք 2Checkout հաշվում ու այնտեղ վերադարձված չեք գտել։ Մեկական գրառում տողում, ճիշտ այնպես, ինչպես սխալի հաղորդագրությունում է՝ վերադարձի id, @ և փորձի համարը։ Հաջորդ կրկնությունը կուղարկի վերադարձը։ Գրառումը թույլատրում է միայն այդ փորձը, ուստի այն կարելի է թողնել կամ հեռացնել․ հաջորդ փորձի վրա այն չի տարածվում։"
     }
   }
 }

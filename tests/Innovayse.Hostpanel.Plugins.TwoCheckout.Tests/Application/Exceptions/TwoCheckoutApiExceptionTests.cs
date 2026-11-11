@@ -32,6 +32,7 @@ public sealed class TwoCheckoutApiExceptionTests
     public void IsDefiniteRefusal_OnlyAProofThatNothingWasDone(string kind, int status, bool expected)
     {
         HttpStatusCode? httpStatus = status == 0 ? null : (HttpStatusCode)status;
+        // The enum is internal and a public theory cannot take it as a parameter, so its name is parsed back here.
         var failure = Enum.Parse<TwoCheckoutFailureKind>(kind);
 
         var exception = new TwoCheckoutApiException(TwoCheckoutOperations.RefundOrder, failure, httpStatus);
@@ -62,6 +63,7 @@ public sealed class TwoCheckoutApiExceptionTests
     [InlineData(nameof(TwoCheckoutFailureKind.RefundNotDone), "the refund was not registered")]
     public void Message_OtherKinds_GiveTheirReason(string kind, string reason)
     {
+        // The enum is internal and a public theory cannot take it as a parameter, so its name is parsed back here.
         var failure = Enum.Parse<TwoCheckoutFailureKind>(kind);
 
         var ex = new TwoCheckoutApiException(TwoCheckoutOperations.RefundOrder, failure);

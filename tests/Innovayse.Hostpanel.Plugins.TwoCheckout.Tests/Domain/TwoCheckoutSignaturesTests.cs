@@ -75,8 +75,7 @@ public sealed class TwoCheckoutSignaturesTests
     [Fact]
     public void ForBuyLink_EmptySecretWord_Throws()
     {
-        Assert.Throws<ArgumentException>(
-            () => TwoCheckoutSignatures.ForBuyLink(DocumentationParameters, string.Empty));
+        Assert.Throws<ArgumentException>(() => TwoCheckoutSignatures.ForBuyLink(DocumentationParameters, string.Empty));
     }
 
     /// <summary>

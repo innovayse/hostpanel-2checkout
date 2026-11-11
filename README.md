@@ -38,7 +38,7 @@ Configured on the Integrations page after installing the plugin.
 | `secret_key` | secret | yes | The secret key of the REST API. It authenticates the status and refund calls. Stored encrypted by the host and never logged. |
 | `currency` | select (30 currencies) | yes | The one currency the plugin charges in. The host offers 2Checkout only for invoices in this currency. |
 | `refund_reason` | text | no | The reason sent with every refund. It must be one of the refund reasons of the account. Defaults to `Other`. |
-| `refund_release_ids` | text area | no | Refund ids an administrator checked in the 2Checkout account and found not refunded there, one per line. A refund whose earlier attempt is recorded as started is sent again only when its id is listed. See "A refund that is stuck" below. |
+| `refund_release_ids` | text area | no | Attempts of a refund that an administrator checked in the 2Checkout account and found not refunded there, one entry per line, written `refund-id@attempt` exactly as the error message shows it. A refund whose earlier attempt is recorded as started is sent again only when that attempt is listed. See "A refund that is stuck" below. |
 
 ## The buy link
 
@@ -81,21 +81,25 @@ The host calls `RefundAsync(RefundInstruction)`. 2Checkout has no idempotency ke
 was refunded, so `AlreadyRefundedMinor` cannot be compared with anything and is not used. The host's `RefundId` is recorded in the
 plugin's own store (`IPluginStore`) instead:
 
-1. The record under the refund id is read first. A done record answers its reference and calls nothing, even when the order has
-   changed since. A done record for another amount is refused.
-2. A record that is only started means an earlier attempt may or may not have reached 2Checkout. Nothing is sent again: the refund is
-   raised with its refund id, and an administrator checks the order in the 2Checkout account, see "A refund that is stuck" below.
-   The one exception is an id the administrator released in the `refund_release_ids` setting.
-3. Otherwise the orders are read, the one complete order that checks out is found, the record is written as started, and the refund
-   is posted with the amount in whole units, a fixed comment and the configured reason. A client error or a `false` answer proves
-   nothing was refunded, so the record is removed and a retry sends the refund again. A timeout, a server error, a throttled call or
-   an unreadable answer proves nothing, so the record stays started.
+Every record carries the number of the attempt it belongs to (`started;525;2` is the second attempt of a refund of 525 minor
+units). The number only grows for a refund id, so an administrator's release can name one attempt and never applies to a later one.
+
+1. The record under the refund id is read first. A record for another amount is refused, whatever its state. A done record answers
+   its reference and calls nothing, even when the order has changed since.
+2. A record that is only started means that attempt may or may not have reached 2Checkout. Nothing is sent again: the refund is
+   raised with the exact entry that releases that attempt, and an administrator checks the order in the 2Checkout account, see
+   "A refund that is stuck" below. The one exception is an attempt the administrator released in the `refund_release_ids` setting.
+3. Otherwise the orders are read, the one complete order that checks out is found, and the record is overwritten in one write as
+   started with the next attempt number (the first attempt is 1). The refund is then posted with the amount in whole units, a fixed
+   comment and the configured reason. A client error or a `false` answer proves nothing was refunded, so the record is overwritten
+   as refused, keeping the attempt number, and a retry sends the refund again as the next attempt. A timeout, a server error, a
+   throttled call or an unreadable answer proves nothing, so the record stays started.
 4. The refund is recorded as done with the reference `<RefNo>-<RefundId>` and that reference is answered. 2Checkout answers a refund
    with a bare `true` and gives no refund id, so the reference is made by the plugin.
 
 A store that cannot be written sends nothing. If the record cannot be written after 2Checkout registered the refund, the record stays
-started and a retry is refused. When the store cannot remove the record of a refused refund, the store's failure is raised and the
-refusal is logged first, so neither is lost. The overload without a refund id cannot be retried, so every call is a new refund.
+started and a retry is refused. When the store cannot record the refusal of a refund, the store's failure is raised and the refusal
+is logged first, so neither is lost. The overload without a refund id cannot be retried, so every call is a new refund.
 
 The store has no compare and set, so two calls for one refund id at the same moment could both find no record. The plugin relies on
 the host's claim lease, which lets one attempt of a refund id run at a time. That is an assumption about the host, not something the
@@ -103,17 +107,21 @@ plugin enforces.
 
 ### A refund that is stuck
 
-A refund is stuck when its record is started and every retry fails with the message "an earlier attempt of refund `<id>` may have
+A refund is stuck when its record is started and every retry fails with the message "attempt `<n>` of refund `<id>` may have
 reached 2Checkout, so it is not sent again". The plugin cannot tell by itself whether 2Checkout registered the refund, because the
 order does not report what was refunded. An administrator decides:
 
 1. Open the order in the 2Checkout control panel (the reference number is the part of the host's payment before the refund id, and
    the external reference of the order is the gateway order id) and look at its refunds.
-2. If the refund is there, do nothing in the plugin. The refund was made. Mark the refund as handled in the host by the means the
-   host gives, and never release the id.
-3. If the refund is not there, add the refund id from the message to the `refund_release_ids` setting, one id per line, and save. The
-   next retry by the host clears the started record and sends the refund, and records it as done. Remove the id from the setting
-   afterwards: a done record is never reopened by a release, so a stale id does no harm, but the list should stay short.
+2. If the refund is there, it was made, so never release the attempt. Record it in the host instead: refund the invoice as a
+   Manual refund, with 2Checkout as the gateway and the refund's reference number from the 2Checkout control panel as the
+   transaction id. The host holds a refund claim for a while after a failed attempt and answers that another refund of the invoice is
+   in progress until it runs out, so try again later. The plugin is not asked for that refund again.
+3. If the refund is not there, add the entry the message shows (`<id>@<n>`, the refund id, `@` and the attempt number) to the
+   `refund_release_ids` setting, one entry per line, and save. The next retry by the host sends the refund as the next attempt and
+   records it as done. The entry names that one attempt: it cannot release a later attempt and it never reopens a done record, so it
+   may stay in the setting or be removed. A refund id that holds a comma, a semicolon or white space cannot be listed, so an unclear
+   attempt of such a refund can only be settled with a Manual refund.
 
 The plugin never releases a record by itself, because a refund registered but not recorded and one never sent look the same.
 
@@ -206,12 +214,15 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 - The reason `Other` exists in the account. Adding custom refund reasons replaces the default ones, so `refund_reason` must then name
   one of them.
 - A refund needs a complete order that is at most three months old, and the answer to a registered refund is `true`.
-- The search window of 90 days is the plugin's own choice, not a documented limit. It rests on two pages of the 2Checkout
+- The search window of 90 days is the plugin's own choice, not a documented limit, and it only approximates three months, which are
+  89 to 92 days. It rests on two pages of the 2Checkout
   documentation: the orders search page (`https://docs.2checkout.com/api-reference/reference/order`) says that without a start date
   only the last seven days are returned, and the refunding an order page
   (`https://docs.2checkout.com/get-started-with-the-2checkout-api/get-started-with-the-2checkout-api/authentication-and-use-cases/2checkout-api-use-cases/refunding-an-order`)
   says an order must not be older than three months to be refunded. A payer who pays a link later than 90 days after the payment
   was started is not found.
+- `Pagination.Count` of a search answer is the total number of matching orders across all pages, and the `Limit` parameter is honoured
+  up to 100 orders per page. The plugin raises a full page with no total and a total larger than the list it holds.
 - The host serialises the attempts of one refund id with its claim lease, because the plugin store cannot compare and set.
 - The plugin-wide store is available to the plugin from the host and keeps the refund records without expiry.
 - Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.

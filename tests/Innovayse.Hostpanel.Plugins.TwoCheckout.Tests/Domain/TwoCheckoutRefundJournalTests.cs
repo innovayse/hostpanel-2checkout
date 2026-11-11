@@ -4,7 +4,7 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
 /// <summary>
-/// The record kept of every refund of the host: its key, its text, how it is read back, and which refund ids
+/// The record kept of every refund of the host: its key, its text, how it is read back, and which attempts
 /// an administrator released.
 /// </summary>
 public sealed class TwoCheckoutRefundJournalTests
@@ -52,24 +52,43 @@ public sealed class TwoCheckoutRefundJournalTests
         Assert.Equal("999001-refund-1", TwoCheckoutRefundJournal.ReferenceFor("999001", "refund-1"));
     }
 
-    /// <summary>A started record reads back as started with its amount and no reference.</summary>
+    /// <summary>A started record reads back as started with its amount, its attempt and no reference.</summary>
     [Fact]
     public void Read_StartedRecord_RoundTrips()
     {
-        var entry = TwoCheckoutRefundJournal.Read(TwoCheckoutRefundJournal.Started(525));
+        var entry = TwoCheckoutRefundJournal.Read(TwoCheckoutRefundJournal.Started(525, 2));
 
-        Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Started, 525, null), entry);
+        Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Started, 525, 2, null), entry);
+    }
+
+    /// <summary>A refused record reads back as refused with its amount, its attempt and no reference.</summary>
+    [Fact]
+    public void Read_RefusedRecord_RoundTrips()
+    {
+        var entry = TwoCheckoutRefundJournal.Read(TwoCheckoutRefundJournal.Refused(525, 3));
+
+        Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Refused, 525, 3, null), entry);
     }
 
     /// <summary>
-    /// A done record reads back as done with its amount and reference, even when the reference holds the separator.
+    /// A done record reads back as done with its amount, attempt and reference, even when the reference holds the
+    /// separator.
     /// </summary>
     [Fact]
     public void Read_DoneRecord_RoundTrips()
     {
-        var entry = TwoCheckoutRefundJournal.Read(TwoCheckoutRefundJournal.Done(525, "999001-a;b"));
+        var entry = TwoCheckoutRefundJournal.Read(TwoCheckoutRefundJournal.Done(525, 2, "999001-a;b"));
 
-        Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Done, 525, "999001-a;b"), entry);
+        Assert.Equal(new TwoCheckoutRefundEntry(TwoCheckoutRefundProgress.Done, 525, 2, "999001-a;b"), entry);
+    }
+
+    /// <summary>The records are written as the word, the amount and the attempt, and the reference for done.</summary>
+    [Fact]
+    public void Records_AreWrittenAsTheirParts()
+    {
+        Assert.Equal("started;525;2", TwoCheckoutRefundJournal.Started(525, 2));
+        Assert.Equal("refused;525;2", TwoCheckoutRefundJournal.Refused(525, 2));
+        Assert.Equal("done;525;2;999001-refund-1", TwoCheckoutRefundJournal.Done(525, 2, "999001-refund-1"));
     }
 
     /// <summary>Nothing stored reads as no record.</summary>
@@ -87,13 +106,20 @@ public sealed class TwoCheckoutRefundJournalTests
     [InlineData("")]
     [InlineData("garbage")]
     [InlineData("started")]
-    [InlineData("started;abc")]
-    [InlineData("started;-5")]
-    [InlineData("started;5;extra")]
-    [InlineData("done;5")]
-    [InlineData("done;5;")]
-    [InlineData("done;x;ref")]
-    [InlineData("finished;5;ref")]
+    [InlineData("started;525")]
+    [InlineData("started;abc;1")]
+    [InlineData("started;-5;1")]
+    [InlineData("started;5;0")]
+    [InlineData("started;5;-1")]
+    [InlineData("started;5;x")]
+    [InlineData("started;5;1;extra")]
+    [InlineData("refused;5")]
+    [InlineData("refused;5;1;extra")]
+    [InlineData("done;5;1")]
+    [InlineData("done;5;1;")]
+    [InlineData("done;x;1;ref")]
+    [InlineData("done;5;0;ref")]
+    [InlineData("finished;5;1;ref")]
     public void Read_UnknownText_Throws(string stored)
     {
         Assert.Throws<InvalidOperationException>(() => TwoCheckoutRefundJournal.Read(stored));
@@ -103,7 +129,7 @@ public sealed class TwoCheckoutRefundJournalTests
     [Fact]
     public void Done_BlankReference_Throws()
     {
-        Assert.Throws<ArgumentException>(() => TwoCheckoutRefundJournal.Done(5, " "));
+        Assert.Throws<ArgumentException>(() => TwoCheckoutRefundJournal.Done(5, 1, " "));
     }
 
     /// <summary>A new refund id is 32 hex digits and never repeats.</summary>
@@ -116,33 +142,53 @@ public sealed class TwoCheckoutRefundJournalTests
         Assert.NotEqual(first, TwoCheckoutRefundJournal.NewRefundId());
     }
 
-    /// <summary>A refund id is released when the list holds it, whatever separates the ids in the list.</summary>
-    /// <param name="releasedIds">The text of the setting.</param>
-    [Theory]
-    [InlineData("refund-1")]
-    [InlineData("refund-0\nrefund-1\nrefund-2")]
-    [InlineData("refund-0, refund-1;refund-2")]
-    [InlineData("  refund-1\r\n")]
-    public void IsReleased_IdInTheList_IsTrue(string releasedIds)
+    /// <summary>The entry that releases an attempt is the refund id, an at sign and the attempt number.</summary>
+    [Fact]
+    public void ReleaseEntryFor_JoinsTheRefundIdAndTheAttempt()
     {
-        Assert.True(TwoCheckoutRefundJournal.IsReleased(releasedIds, "refund-1"));
+        Assert.Equal("refund-1@2", TwoCheckoutRefundJournal.ReleaseEntryFor("refund-1", 2));
+    }
+
+    /// <summary>A blank refund id has no release entry.</summary>
+    [Fact]
+    public void ReleaseEntryFor_BlankId_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => TwoCheckoutRefundJournal.ReleaseEntryFor(" ", 1));
+    }
+
+    /// <summary>An attempt is released when the list holds its entry, whatever separates the entries.</summary>
+    /// <param name="releasedEntries">The text of the setting.</param>
+    [Theory]
+    [InlineData("refund-1@2")]
+    [InlineData("refund-0@1
+refund-1@2
+refund-2@1")]
+    [InlineData("refund-0@1, refund-1@2;refund-2@1")]
+    [InlineData("  refund-1@2
+")]
+    public void IsReleased_EntryInTheList_IsTrue(string releasedEntries)
+    {
+        Assert.True(TwoCheckoutRefundJournal.IsReleased(releasedEntries, "refund-1", 2));
     }
 
     /// <summary>
-    /// An id that is not in the list, a list that is empty or missing, and an id that only contains a listed
-    /// one are not released.
+    /// An entry that is not in the list, a list that is empty or missing, an entry of another attempt, and an entry
+    /// that only contains a listed one are not released.
     /// </summary>
-    /// <param name="releasedIds">The text of the setting.</param>
+    /// <param name="releasedEntries">The text of the setting.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("refund-2")]
-    [InlineData("refund-10")]
-    [InlineData("REFUND-1")]
-    [InlineData("refund-1x")]
-    public void IsReleased_IdNotInTheList_IsFalse(string? releasedIds)
+    [InlineData("refund-1")]
+    [InlineData("refund-1@1")]
+    [InlineData("refund-1@3")]
+    [InlineData("refund-1@20")]
+    [InlineData("refund-10@2")]
+    [InlineData("REFUND-1@2")]
+    [InlineData("refund-1@2x")]
+    public void IsReleased_EntryNotInTheList_IsFalse(string? releasedEntries)
     {
-        Assert.False(TwoCheckoutRefundJournal.IsReleased(releasedIds, "refund-1"));
+        Assert.False(TwoCheckoutRefundJournal.IsReleased(releasedEntries, "refund-1", 2));
     }
 }

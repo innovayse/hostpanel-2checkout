@@ -12,9 +12,9 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application;
 
 /// <summary>
 /// Refunding a completed order. 2Checkout has no idempotency key and does not report a refunded total, so the host's
-/// refund id is recorded in the plugin's store before the call and after it. A retry never refunds twice, an unclear
-/// earlier attempt is raised without sending anything until an administrator releases it, and a store that cannot be
-/// written sends nothing.
+/// refund id is recorded in the plugin's store before the call and after it, with the number of the attempt. A retry
+/// never refunds twice, an unclear earlier attempt is raised without sending anything until an administrator releases
+/// that attempt, a release never applies to a later attempt, and a store that cannot be written sends nothing.
 /// </summary>
 public sealed class TwoCheckoutRefundTests
 {
@@ -153,7 +153,7 @@ public sealed class TwoCheckoutRefundTests
 
         var stored = Assert.Single(harness.Store.Values);
         Assert.Equal(StoreKey, stored.Key);
-        Assert.Equal(TwoCheckoutRefundJournal.Done(525, RefundReference), stored.Value);
+        Assert.Equal(TwoCheckoutRefundJournal.Done(525, 1, RefundReference), stored.Value);
     }
 
     /// <summary>
@@ -169,7 +169,7 @@ public sealed class TwoCheckoutRefundTests
 
         await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
 
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
@@ -180,7 +180,7 @@ public sealed class TwoCheckoutRefundTests
     public async Task Refund_RetryOfADoneRefund_AnswersTheSameReferenceWithoutAnyCall()
     {
         var harness = new GatewayHarness();
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, RefundReference);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, 1, RefundReference);
 
         var reference = await RefundAsync(harness);
 
@@ -207,7 +207,7 @@ public sealed class TwoCheckoutRefundTests
     public async Task Refund_SameIdOtherAmount_Throws()
     {
         var harness = new GatewayHarness();
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, RefundReference);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, 1, RefundReference);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness, Instruction(amountMinor: 600)));
 
@@ -216,25 +216,25 @@ public sealed class TwoCheckoutRefundTests
 
     /// <summary>
     /// A refund recorded only as started may have reached 2Checkout, so nothing is sent again, the record stays, and
-    /// the refusal names the refund id and the setting that releases it.
+    /// the refusal names the exact entry and the setting that releases that attempt.
     /// </summary>
     [Fact]
     public async Task Refund_StartedRecord_IsNotSentAgain()
     {
         var harness = Paid();
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 
         Assert.Contains("not sent again", ex.Message, StringComparison.Ordinal);
-        Assert.Contains(RefundId, ex.Message, StringComparison.Ordinal);
+        Assert.Contains("'refund-1@1'", ex.Message, StringComparison.Ordinal);
         Assert.Contains(TwoCheckoutConfigKeys.RefundReleaseIds, ex.Message, StringComparison.Ordinal);
         Assert.Empty(harness.Handler.Requests);
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
-    /// A started record whose refund id an administrator released is cleared and the refund is sent, and the refund is
+    /// A started record whose attempt an administrator released is sent again as the next attempt, and the refund is
     /// then recorded as done like any other.
     /// </summary>
     [Fact]
@@ -242,31 +242,32 @@ public sealed class TwoCheckoutRefundTests
     {
         var overrides = new Dictionary<string, string?>
         {
-            [TwoCheckoutConfigKeys.RefundReleaseIds] = "refund-0\n" + RefundId + "\nrefund-2",
+            [TwoCheckoutConfigKeys.RefundReleaseIds] = "refund-0@1\n" + RefundId + "@1\nrefund-2@1",
         };
         var harness = Paid(overrides);
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
 
         var reference = await RefundAsync(harness);
 
         Assert.Equal(RefundReference, reference);
         Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
-        Assert.Equal(TwoCheckoutRefundJournal.Done(525, RefundReference), harness.Store.Values[StoreKey]);
-        Assert.Contains(harness.Logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(RefundId));
+        Assert.Equal(TwoCheckoutRefundJournal.Done(525, 2, RefundReference), harness.Store.Values[StoreKey]);
+        Assert.Contains(harness.Logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("refund-1@1"));
     }
 
     /// <summary>
-    /// A started record is released only for the listed refund id: another id in the list changes nothing.
+    /// A started record is released only for the listed entry: another id, or another attempt of the same id, in the
+    /// list changes nothing.
     /// </summary>
     [Fact]
-    public async Task Refund_OtherIdReleased_StartedRecordStaysStuck()
+    public async Task Refund_OtherEntryReleased_StartedRecordStaysStuck()
     {
         var overrides = new Dictionary<string, string?>
         {
-            [TwoCheckoutConfigKeys.RefundReleaseIds] = "refund-10, refund-2",
+            [TwoCheckoutConfigKeys.RefundReleaseIds] = "refund-10@1, refund-2@1, refund-1@2, refund-1",
         };
         var harness = Paid(overrides);
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 
@@ -280,14 +281,130 @@ public sealed class TwoCheckoutRefundTests
     [Fact]
     public async Task Refund_ReleasedIdWithADoneRecord_AnswersTheDoneReference()
     {
-        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId };
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
         var harness = Paid(overrides);
-        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, RefundReference);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Done(525, 1, RefundReference);
 
         var reference = await RefundAsync(harness);
 
         Assert.Equal(RefundReference, reference);
         Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>
+    /// The release of an attempt does not apply to the next one: the attempt that was released is sent, its outcome is
+    /// unclear, and the retry is refused although the same entry is still listed.
+    /// </summary>
+    [Fact]
+    public async Task Refund_ReleasedAttemptWithUnclearOutcome_IsNotReleasedAgain()
+    {
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
+        var harness = new GatewayHarness(overrides);
+        var orders = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        harness.Handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, orders);
+        harness.Handler.Fail(HttpMethod.Post, RefundPath, new HttpRequestException("connection lost"));
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
+
+        await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Contains("'refund-1@2'", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 2), harness.Store.Values[StoreKey]);
+    }
+
+    /// <summary>
+    /// A released attempt that 2Checkout registered but whose done record cannot be written is not sent a second time
+    /// by the retry, although the entry is still listed.
+    /// </summary>
+    [Fact]
+    public async Task Refund_ReleasedAttemptWhoseDoneRecordCannotBeWritten_IsNotSentTwice()
+    {
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
+        var harness = Paid(overrides);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
+        harness.Store.FailWriteNumber(2, new InvalidOperationException("store is down"));
+
+        var first = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+        harness.Store.RestoreWrites();
+        var second = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Equal("store is down", first.Message);
+        Assert.Contains("not sent again", second.Message, StringComparison.Ordinal);
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 2), harness.Store.Values[StoreKey]);
+    }
+
+    /// <summary>
+    /// An entry that names an earlier attempt does not release a later one: the record of the second attempt stays
+    /// stuck.
+    /// </summary>
+    [Fact]
+    public async Task Refund_ReleaseOfAnEarlierAttempt_DoesNotApplyToTheNext()
+    {
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
+        var harness = Paid(overrides);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 2);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>
+    /// A release does not let the refund id be used for another amount: the asked amount is compared with the
+    /// recorded one first, and nothing is sent.
+    /// </summary>
+    [Fact]
+    public async Task Refund_ReleasedStartedRecordForAnotherAmount_Throws()
+    {
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
+        var harness = Paid(overrides);
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RefundAsync(harness, Instruction(amountMinor: 600)));
+
+        Assert.Contains("another amount", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(harness.Handler.Requests);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
+    }
+
+    /// <summary>
+    /// A refused attempt sent nothing, so the next attempt may carry another amount and is numbered after it.
+    /// </summary>
+    [Fact]
+    public async Task Refund_AfterARefusedAttempt_SendsTheNextAttempt()
+    {
+        var harness = Paid();
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Refused(525, 1);
+
+        var reference = await RefundAsync(harness, Instruction(amountMinor: 600));
+
+        Assert.Equal(RefundReference, reference);
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Done(600, 2, RefundReference), harness.Store.Values[StoreKey]);
+    }
+
+    /// <summary>
+    /// An entry that released an attempt before it was refused is stale: when the next attempt is unclear, the same
+    /// entry does not release it.
+    /// </summary>
+    [Fact]
+    public async Task Refund_StaleReleaseOfARefusedAttempt_DoesNotReleaseTheNext()
+    {
+        var overrides = new Dictionary<string, string?> { [TwoCheckoutConfigKeys.RefundReleaseIds] = RefundId + "@1" };
+        var harness = new GatewayHarness(overrides);
+        var orders = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        harness.Handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, orders);
+        harness.Handler.Fail(HttpMethod.Post, RefundPath, new HttpRequestException("connection lost"));
+        harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Refused(525, 1);
+
+        await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 2), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>A record the plugin did not write is raised and nothing is sent.</summary>
@@ -327,20 +444,23 @@ public sealed class TwoCheckoutRefundTests
 
     /// <summary>
     /// A refund that 2Checkout registered but whose done record cannot be written stays recorded as started, so the
-    /// retry is not sent and the refund cannot be made twice.
+    /// retry is not sent and the refund cannot be made twice. The first call raises the store's failure and the retry
+    /// raises the refusal to send again.
     /// </summary>
     [Fact]
     public async Task Refund_DoneRecordCannotBeWritten_IsNeverSentTwice()
     {
         var harness = Paid();
-        harness.Store.FailWrite(2, new InvalidOperationException("store is down"));
+        harness.Store.FailWriteNumber(2, new InvalidOperationException("store is down"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
-        harness.Store.FailWrite(0, new InvalidOperationException("store is back"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+        var first = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+        harness.Store.RestoreWrites();
+        var second = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 
+        Assert.Equal("store is down", first.Message);
+        Assert.Contains("not sent again", second.Message, StringComparison.Ordinal);
         Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
@@ -360,11 +480,12 @@ public sealed class TwoCheckoutRefundTests
 
         await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
 
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
-    /// A client error proves 2Checkout did nothing: the record is removed and a retry sends the refund again.
+    /// A client error proves 2Checkout did nothing: the record is marked refused and a retry sends the refund again as
+    /// the next attempt.
     /// </summary>
     /// <param name="status">The HTTP status 2Checkout answers with.</param>
     [Theory]
@@ -374,7 +495,7 @@ public sealed class TwoCheckoutRefundTests
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Conflict)]
     [InlineData(HttpStatusCode.UnprocessableEntity)]
-    public async Task Refund_ClientError_RemovesTheRecordSoTheRetrySendsAgain(HttpStatusCode status)
+    public async Task Refund_ClientError_MarksTheRecordRefusedSoTheRetrySendsAgain(HttpStatusCode status)
     {
         var harness = Answering(status, TwoCheckoutSamples.Error("REFUND_REFUSED", "leaky-message"));
         harness.Handler.Reply(HttpMethod.Post, RefundPath, HttpStatusCode.OK, "true");
@@ -383,23 +504,24 @@ public sealed class TwoCheckoutRefundTests
 
         Assert.Equal("REFUND_REFUSED", ex.ErrorCode);
         Assert.DoesNotContain("leaky-message", ex.Message, StringComparison.Ordinal);
-        Assert.Empty(harness.Store.Values);
+        Assert.Equal(TwoCheckoutRefundJournal.Refused(525, 1), harness.Store.Values[StoreKey]);
 
         var reference = await RefundAsync(harness);
 
         Assert.Equal(RefundReference, reference);
         Assert.Equal(2, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Done(525, 2, RefundReference), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
-    /// When the store cannot remove the record of a refused refund, the store's failure is raised and the refusal that
-    /// made the removal necessary is logged first, so neither is lost.
+    /// When the store cannot record the refusal of a refund, the store's failure is raised and the refusal that made
+    /// the write necessary is logged first, so neither is lost.
     /// </summary>
     [Fact]
-    public async Task Refund_RecordCannotBeRemovedAfterARefusal_LogsTheRefusal()
+    public async Task Refund_RefusalCannotBeRecorded_LogsTheRefusal()
     {
         var harness = Answering(HttpStatusCode.BadRequest, TwoCheckoutSamples.Error("REFUND_REFUSED", "refused"));
-        harness.Store.RemoveFailure = new InvalidOperationException("store is down");
+        harness.Store.FailWriteNumber(2, new InvalidOperationException("store is down"));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 
@@ -407,21 +529,21 @@ public sealed class TwoCheckoutRefundTests
         Assert.Contains(
             harness.Logger.Entries,
             e => e.Level == LogLevel.Error && e.Message.Contains("HTTP 400 REFUND_REFUSED", StringComparison.Ordinal));
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
-    /// A refund 2Checkout answers with false was not registered: it is raised and the record is removed.
+    /// A refund 2Checkout answers with false was not registered: it is raised and the record is marked refused.
     /// </summary>
     [Fact]
-    public async Task Refund_FalseAnswer_IsRaisedAndTheRecordIsRemoved()
+    public async Task Refund_FalseAnswer_IsRaisedAndTheRecordIsMarkedRefused()
     {
         var harness = Answering(HttpStatusCode.OK, "false");
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
 
         Assert.Equal(TwoCheckoutFailureKind.RefundNotDone, ex.Kind);
-        Assert.Empty(harness.Store.Values);
+        Assert.Equal(TwoCheckoutRefundJournal.Refused(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
@@ -440,7 +562,7 @@ public sealed class TwoCheckoutRefundTests
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
 
         Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
-        Assert.Equal(TwoCheckoutRefundJournal.Started(525), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
     }
 
     /// <summary>
@@ -467,7 +589,7 @@ public sealed class TwoCheckoutRefundTests
     public async Task Refund_StartedRecordCannotBeWritten_SendsNothing()
     {
         var harness = Paid();
-        harness.Store.FailWrite(1, new InvalidOperationException("store is down"));
+        harness.Store.FailWriteNumber(1, new InvalidOperationException("store is down"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 

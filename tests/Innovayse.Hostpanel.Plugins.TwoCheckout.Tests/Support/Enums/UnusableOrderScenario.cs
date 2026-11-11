@@ -1,4 +1,4 @@
-namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
+namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support.Enums;
 
 /// <summary>
 /// What is wrong with a complete order that must not be trusted as a payment. Public, because a theory takes

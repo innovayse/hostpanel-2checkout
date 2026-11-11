@@ -1,5 +1,6 @@
 using System.Globalization;
 using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
@@ -95,7 +96,7 @@ internal static class TwoCheckoutSamples
     public static string ListReporting(int count, params string[] orders)
     {
         var total = count.ToString(CultureInfo.InvariantCulture);
-        var pagination = $"{{\"Page\":1,\"Limit\":100,\"Count\":{total}}}";
+        var pagination = $"{{\"Page\":1,\"Limit\":{TwoCheckoutEndpoints.OrdersPerPage},\"Count\":{total}}}";
         return $"{{\"Items\":[{string.Join(",", orders)}],\"Pagination\":{pagination}}}";
     }
 

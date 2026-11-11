@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
@@ -13,6 +14,24 @@ internal static class PluginFiles
     /// The shortest valid WebP file: the 12 byte RIFF header, a chunk header and the size fields read below.
     /// </summary>
     private const int MinWebpLength = 30;
+
+    /// <summary>The length of every tag of the format: the container tag, the format tag and a chunk tag.</summary>
+    private const int TagLength = 4;
+
+    /// <summary>The tag every WebP file starts with, the RIFF container.</summary>
+    private const string RiffTag = "RIFF";
+
+    /// <summary>The format tag that follows the RIFF size.</summary>
+    private const string WebpTag = "WEBP";
+
+    /// <summary>The tag of the first chunk of a lossy image.</summary>
+    private const string LossyChunkTag = "VP8 ";
+
+    /// <summary>The tag of the first chunk of a lossless image.</summary>
+    private const string LosslessChunkTag = "VP8L";
+
+    /// <summary>The tag of the first chunk of an extended image.</summary>
+    private const string ExtendedChunkTag = "VP8X";
 
     /// <summary>Where the format tag <c>WEBP</c> starts in the RIFF header.</summary>
     private const int WebpFormatOffset = 8;
@@ -40,8 +59,11 @@ internal static class PluginFiles
     /// <summary>Where the 24 bit height minus one of an extended (<c>VP8X</c>) image starts.</summary>
     private const int ExtendedHeightOffset = 27;
 
-    /// <summary>The mask of the 14 significant bits of a lossy or lossless size field.</summary>
-    private const int SizeMask = 0x3FFF;
+    /// <summary>The number of significant bits of a lossy or lossless size field.</summary>
+    private const int SizeBits = 14;
+
+    /// <summary>The mask of the significant bits of a lossy or lossless size field.</summary>
+    private const int SizeMask = (1 << SizeBits) - 1;
 
     /// <summary>
     /// Finds the repository root: the nearest folder above the test output that holds a solution file.
@@ -84,32 +106,43 @@ internal static class PluginFiles
     public static (int Width, int Height)? ReadWebpSize(byte[] bytes)
     {
         if (bytes.Length < MinWebpLength
-            || Encoding.ASCII.GetString(bytes, 0, 4) != "RIFF"
-            || Encoding.ASCII.GetString(bytes, WebpFormatOffset, 4) != "WEBP")
+            || ReadTag(bytes, 0) != RiffTag
+            || ReadTag(bytes, WebpFormatOffset) != WebpTag)
         {
             return null;
         }
 
-        var chunk = Encoding.ASCII.GetString(bytes, WebpChunkOffset, 4);
-        if (chunk == "VP8 ")
+        var span = bytes.AsSpan();
+        return ReadTag(bytes, WebpChunkOffset) switch
         {
-            return (
-                BitConverter.ToUInt16(bytes, LossyWidthOffset) & SizeMask,
-                BitConverter.ToUInt16(bytes, LossyHeightOffset) & SizeMask);
-        }
+            LossyChunkTag => (
+                BinaryPrimitives.ReadUInt16LittleEndian(span[LossyWidthOffset..]) & SizeMask,
+                BinaryPrimitives.ReadUInt16LittleEndian(span[LossyHeightOffset..]) & SizeMask),
+            LosslessChunkTag => ReadLosslessSize(BinaryPrimitives.ReadUInt32LittleEndian(span[LosslessSizeOffset..])),
+            ExtendedChunkTag => (
+                ReadUInt24(bytes, ExtendedWidthOffset) + 1,
+                ReadUInt24(bytes, ExtendedHeightOffset) + 1),
+            _ => null,
+        };
+    }
 
-        if (chunk == "VP8L")
-        {
-            var bits = BitConverter.ToUInt32(bytes, LosslessSizeOffset);
-            return ((int)(bits & SizeMask) + 1, (int)((bits >> 14) & SizeMask) + 1);
-        }
+    /// <summary>Reads a four character tag.</summary>
+    /// <param name="bytes">The file content.</param>
+    /// <param name="offset">Where the tag starts.</param>
+    /// <returns>The tag as text.</returns>
+    private static string ReadTag(byte[] bytes, int offset)
+    {
+        return Encoding.ASCII.GetString(bytes, offset, TagLength);
+    }
 
-        if (chunk == "VP8X")
-        {
-            return (ReadUInt24(bytes, ExtendedWidthOffset) + 1, ReadUInt24(bytes, ExtendedHeightOffset) + 1);
-        }
-
-        return null;
+    /// <summary>
+    /// Unpacks the size of a lossless image: 14 bits of width minus one, then 14 bits of height minus one.
+    /// </summary>
+    /// <param name="bits">The packed 32 bit field.</param>
+    /// <returns>The width and height.</returns>
+    private static (int Width, int Height) ReadLosslessSize(uint bits)
+    {
+        return ((int)(bits & SizeMask) + 1, (int)((bits >> SizeBits) & SizeMask) + 1);
     }
 
     /// <summary>Reads a 24 bit little endian value.</summary>

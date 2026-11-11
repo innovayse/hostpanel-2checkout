@@ -4,7 +4,7 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 /// <summary>
 /// The host's plugin store, kept in memory. It is a fake of the SDK port, never of the plugin's own code. A chosen
-/// write, or every removal, can be made to fail, as a store that is down does.
+/// write can be made to fail, as a store that is down does.
 /// </summary>
 internal sealed class FakePluginStore : IPluginStore
 {
@@ -20,19 +20,22 @@ internal sealed class FakePluginStore : IPluginStore
     /// <summary>Gets the values kept, by key.</summary>
     public Dictionary<string, string> Values { get; } = new();
 
-    /// <summary>Gets or sets a failure to raise from every removal; <see langword="null"/> for none.</summary>
-    public Exception? RemoveFailure { get; set; }
-
     /// <summary>
-    /// Makes one write fail: the first, the second and so on, counted from the first write of the test. Zero
-    /// makes none fail.
+    /// Makes one write fail: the first, the second and so on, counted from the first write of the test.
     /// </summary>
     /// <param name="number">The number of the write that fails, counted from one.</param>
     /// <param name="failure">The failure that write raises.</param>
-    public void FailWrite(int number, Exception failure)
+    public void FailWriteNumber(int number, Exception failure)
     {
         _failingWrite = number;
         _writeFailure = failure;
+    }
+
+    /// <summary>Makes every later write succeed again, as a store that is back does.</summary>
+    public void RestoreWrites()
+    {
+        _failingWrite = 0;
+        _writeFailure = null;
     }
 
     /// <inheritdoc/>
@@ -57,11 +60,6 @@ internal sealed class FakePluginStore : IPluginStore
     /// <inheritdoc/>
     public Task<bool> RemoveAsync(string key, CancellationToken ct)
     {
-        if (RemoveFailure is not null)
-        {
-            throw RemoveFailure;
-        }
-
         return Task.FromResult(Values.Remove(key));
     }
 }
