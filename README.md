@@ -1,3 +1,206 @@
 # Hostpanel 2Checkout plugin
 
-A payment gateway plugin for Hostpanel that takes payments through 2Checkout (Verifone), owned and published by Innovayse.
+[Hostpanel](https://github.com/innovayse/hostpanel) |
+[Documentation](https://hostpanel.innovayse.com/docs/) |
+[Payment gateway guide](https://hostpanel.innovayse.com/docs/payments/gateways) |
+[Discord](https://discord.gg/NfqTkyTgD)
+
+A payment gateway plugin for [Hostpanel](https://github.com/innovayse/hostpanel), owned and published by Innovayse. Clients pay an
+invoice on the hosted checkout of 2Checkout (Verifone); the plugin reports the payment to the host and refunds it on request. It is
+an external plugin: a separate .NET class library that references only the published `Hostpanel.Sdk` package.
+
+- Plugin id: `2checkout`, type `Payment`, manifest version 2.
+- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- Target: `net8.0`.
+- License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
+
+## What it does
+
+| Host operation | 2Checkout | Notes |
+|---|---|---|
+| Start a payment | A signed ConvertPlus buy link, built in the plugin, no call to 2Checkout | One dynamic product with quantity one, the invoice amount, the configured currency and the host's order number as the external reference (`order-ext-ref`). The gateway order id is that reference, `hostpanel-` followed by the order number. The order number may hold letters, digits, dots, hyphens and underscores, at most 50 characters. The return address must be `https`. See "The buy link" below. |
+| Read the status | `GET /rest/6.0/orders/` with `ExternalRefNo` | The orders under the reference are read. `Paid` only when exactly one order is `COMPLETE` and it checks out, see "Paid" below. No order yet is `Pending`: 2Checkout creates an order only when the payer submits the payment. Orders that are all `CANCELED` or `REVERSED` are `Declined`. Everything else, and every status word the plugin does not know, is `Pending`. A failure of the call is raised, never mapped to a state, so the host asks again. |
+| Refund | `GET /rest/6.0/orders/`, then `POST /rest/6.0/orders/{RefNo}/refund/` | A refund by amount on the one complete order that checks out. See "Refunds" below. |
+
+Amounts: 2Checkout writes an amount in whole currency units with decimals, the host counts minor units. The conversion is exact in both
+directions (`1050` is `10.50` dollars and `1050` yen). An amount that would need rounding, or that does not fit a minor unit, is not
+used.
+
+## Settings
+
+Configured on the Integrations page after installing the plugin.
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `mode` | select: `test`, `live` | yes | An empty value means test; any other value is refused, so a typo cannot reach real money. |
+| `merchant_code` | text | yes | The merchant code of the account, from Integrations, Webhooks and API in the 2Checkout control panel. One to 64 letters, digits, dots, hyphens or underscores. |
+| `secret_word` | secret | yes | The buy link secret word. It signs the buy links and is never part of a link. Stored encrypted by the host and never logged. |
+| `secret_key` | secret | yes | The secret key of the REST API. It authenticates the status and refund calls. Stored encrypted by the host and never logged. |
+| `currency` | select (30 currencies) | yes | The one currency the plugin charges in. The host offers 2Checkout only for invoices in this currency. |
+| `refund_reason` | text | no | The reason sent with every refund. It must be one of the refund reasons of the account. Defaults to `Other`. |
+
+## The buy link
+
+The link opens `https://secure.2checkout.com/checkout/buy/` with `merchant`, `dynamic=1`, `tangible=0` and, in test mode, `test=1`,
+and with these signed parameters: `currency`, `price`, `prod`, `qty=1`, `type=PRODUCT`, `order-ext-ref`, `return-url` and
+`return-type=redirect`. The signature is the HMAC-SHA256 of the signed values under the secret word, as 2Checkout describes it: the
+parameters sorted by name, each value written as its length in bytes followed by the value, hex encoded. The unit test of the
+signature reproduces the worked example of the 2Checkout documentation. The secret word is used to compute the signature and is
+not in the link, so the payer cannot change the amount, the currency or the reference.
+
+The product name is the host's description, or `Invoice <order number>` without one. Characters that would split a product list or
+break a line are replaced and the name is cut to 100 characters.
+
+## Paid
+
+A status is `Paid` only when all of this holds for the single `COMPLETE` order:
+
+- it has a reference number and carries the requested external reference, compared exactly;
+- its merchant code is the configured one;
+- `TestOrder` is true in test mode and false in live mode (an order that does not say is refused), and the search asks for test
+  orders only, or real orders only, to match;
+- it was paid in the configured currency;
+- `NetDiscountedPrice`, the order value without tax and after discounts, is a positive amount that fits the currency without
+  rounding. That amount and the currency are what the host compares with its invoice.
+
+If 2Checkout calls an order complete but any of this fails, or more than one order is complete, the status stays `Pending`, nothing
+is credited and a warning naming the payment is logged. The orders are looked up in the last 90 days.
+
+## Settlement
+
+Payments settle only through the host's status polling: the host calls `GetStatusAsync`, which reads the orders of 2Checkout every
+time. The plugin takes no webhook (IPN): a notification could only repeat what the status call already reads, and the plugin would
+act on nothing in it. The manifest declares no capability, no route and no external origin.
+
+## Refunds
+
+The host calls `RefundAsync(RefundInstruction)`. 2Checkout has no idempotency key for a refund and its order does not report how much
+was refunded, so `AlreadyRefundedMinor` cannot be compared with anything and is not used. The host's `RefundId` is recorded in the
+plugin's own store (`IPluginStore`) instead:
+
+1. The record under the refund id is read first. A done record answers its reference and calls nothing, even when the order has
+   changed since. A done record for another amount is refused.
+2. A record that is only started means an earlier attempt may or may not have reached 2Checkout. Nothing is sent again: the refund is
+   raised, and an administrator checks the order in the 2Checkout account.
+3. Otherwise the orders are read, the one complete order that checks out is found, the record is written as started, and the refund
+   is posted with the amount in whole units, a fixed comment and the configured reason. A client error or a `false` answer proves
+   nothing was refunded, so the record is removed and a retry sends the refund again. A timeout, a server error, a throttled call or
+   an unreadable answer proves nothing, so the record stays started.
+4. The refund is recorded as done with the reference `<RefNo>-<RefundId>` and that reference is answered. 2Checkout answers a refund
+   with a bare `true` and gives no refund id, so the reference is made by the plugin.
+
+A store that cannot be written sends nothing. If the record cannot be written after 2Checkout registered the refund, the record stays
+started and a retry is refused. The overload without a refund id cannot be retried, so every call is a new refund.
+
+The plugin does not implement `IPaymentCancelPlugin`: a link nobody pays creates no order and needs no call.
+
+## Install
+
+1. Download the signed ZIP from the plugin page on the plugin marketplace and check it against the `.sha256` file.
+2. Add the public key of the release to the host: `PluginSigning__OperatorKeys__0__KeyId` and
+   `PluginSigning__OperatorKeys__0__PublicKey` (the key id and public key are published with the download). A package
+   signed with an unknown key is refused with `PLUGIN_SIGNATURE_KEY_UNKNOWN`.
+3. In Hostpanel open Settings, Plugin Manager, Install Plugin and upload the ZIP. Restart from the banner.
+4. Open Integrations, the 2Checkout card, enter the merchant code, the secret word and the secret key, choose test first, save and enable.
+
+## Testing with test orders
+
+Needs a 2Checkout account with the merchant code, the buy link secret word and the API secret key. Set `mode` to `test`, create an
+invoice in the configured currency, pay it with a 2Checkout test card, return to the panel, and check that the invoice is paid and
+the Gateway Transaction Log shows the order number. Then refund from the admin invoice and check the refund on the order in the
+control panel.
+
+## Development
+
+```bash
+dotnet restore Innovayse.Hostpanel.Plugins.TwoCheckout.sln
+dotnet build Innovayse.Hostpanel.Plugins.TwoCheckout.sln -c Release
+dotnet test Innovayse.Hostpanel.Plugins.TwoCheckout.sln -c Release
+```
+
+The tests run against a fake HTTP handler that answers canned 2Checkout JSON, a fake plugin store and a fixed clock, so they need no
+network and no credentials. They cover the signature against the documented example, the buy link, the authentication header, the
+search, every check of a paid order, the refund record and its retries, configuration, the layer rules, and that `plugin.json` reads
+as the SDK manifest, names the entry point and declares exactly the settings the code reads.
+
+Layout:
+
+```
+src/Innovayse.Hostpanel.Plugins.TwoCheckout/
+  Domain/            currencies, amounts, signatures, buy link, order checks, refund record, enums
+  Application/       TwoCheckoutPaymentGateway (the entry point), status mapping, Configuration/ (setting keys),
+                     Exceptions/ (the vendor failure), Interfaces/ITwoCheckoutApi (the port)
+  Infrastructure/    TwoCheckoutApiClient, request bodies, endpoints, Dtos/ (2Checkout JSON), Configuration/ (client options)
+  plugin.json        the manifest shipped in the package
+  assets/icon.svg    the plugin icon named by "icon" in plugin.json (plain SVG, no script or external reference)
+screenshots/   the cover and three screenshots the marketplace shows (WebP, 1600 by 1000, at most 2 MiB each), shipped in the package
+design/        the editable SVG source of each image (not packaged)
+tests/Innovayse.Hostpanel.Plugins.TwoCheckout.Tests/   mirrors src/, plus Architecture/ and Support/
+rules/                                                 the house rules for this repository (start with rules/README.md)
+.github/workflows/                                     ci.yml, release.yml
+```
+
+See `CONTRIBUTING.md` and `rules/`. In short: XML documentation on every type and member including private ones and tests,
+braces on every block, one type per file, closed value sets are enums, and a secret is never logged or put in an exception
+message.
+
+## Signing and release
+
+The package is signed with an Ed25519 key that belongs to Innovayse. The private key exists only as a secret of the
+protected `release` environment of this repository; it is never in the repository, in a log or on a branch workflow.
+The steps, the one-time setup and the marketplace upload are described in `rules/plugin.md` and in the header of
+`.github/workflows/release.yml`.
+
+1. Raise `<Version>` in the project file and `version` in `plugin.json` to the same number, and add a `CHANGELOG.md` section
+   headed `## [X.Y.Z]` with at least 10 characters of notes.
+2. Merge to `main` once `ci.yml` is green.
+3. Push the tag `vX.Y.Z` on the merged commit. `release.yml` checks the versions, builds and tests, waits for a reviewer to
+   approve the `release` environment, signs `Innovayse.Hostpanel.Plugins.TwoCheckout.dll`, `plugin.json`, `CHANGELOG.md` and
+   `assets/icon.svg` and the `screenshots/` images, publishes `hostpanel-2checkout-X.Y.Z.zip` with its SHA-256 as a GitHub release and
+   uploads the same zip to the plugin marketplace. The plugin id `2checkout` must already exist under the official publisher.
+
+## Assumptions to verify in the test account
+
+The behaviour below follows the published 2Checkout documentation and has been tested only against canned answers, because the
+plugin was written without a 2Checkout account. Confirm it with test orders before going live:
+
+- The buy link accepts `type=PRODUCT` and `tangible=0` for a dynamic product, and the parameters that are not signed (`merchant`,
+  `dynamic`, `tangible`, `test`) are accepted unsigned. The documentation shows `digital` as the type in its signature example and
+  `PRODUCT`, `SHIPPING` and `TAX` in its parameter list.
+- `test=1` creates an order that the API reports with `TestOrder` true, and a real order is reported with `TestOrder` false.
+- The orders search finds an order of a ConvertPlus link by `ExternalRefNo`, the value of `order-ext-ref` comes back as
+  `ExternalReference`, `IncludeTestOrders` and `StartDate` work as documented, and a page of 100 orders is accepted. The plugin
+  raises a list that reports more orders than it holds.
+- The search items carry `RefNo`, `Status`, `MerchantCode`, `Currency` and `NetDiscountedPrice` as documented for the order object,
+  `RefNo` as text and `NetDiscountedPrice` as a number or a numeric string.
+- The link price is the net price, and 2Checkout adds any tax on top, so `NetDiscountedPrice` equals the invoice amount. With a
+  discount, or an account that works with tax inclusive prices, the amount differs from the invoice, the host refuses the paid
+  status and the invoice stays unpaid.
+- A refund by `amount`, `comment` and `reason` without line items is accepted for a full and a partial refund; the documentation
+  marks the items as required for partial refunds in some places. A refused refund is raised and nothing is recorded as done.
+- The reason `Other` exists in the account. Adding custom refund reasons replaces the default ones, so `refund_reason` must then name
+  one of them.
+- A refund needs a complete order that is at most three months old, and the answer to a registered refund is `true`.
+- The plugin-wide store is available to the plugin from the host and keeps the refund records without expiry.
+- Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
+
+## Brand assets
+
+The 2Checkout name and logo belong to Verifone. The logo in `src/Innovayse.Hostpanel.Plugins.TwoCheckout/assets/icon.svg` and in the
+images under `design/` and `screenshots/` is the 2Checkout logo as published on the 2Checkout documentation site,
+`https://docs.2checkout.com/`, with its shapes and colours unchanged, used only to identify the integration. The icon is the stacked
+logo (`Structure=Stacked, Color=Positive.svg`), with only a role and a title added, and the images use the lined logo for a dark
+background (`Structure=Lined, Color=Negative.svg`). Source files:
+`https://2208865902-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FuOpE0pwQaikBOHcfkMgY%2Fsites%2Fsite_hKgds%2Ficon%2FyeAWrbO4Nhy9dwNsURC2%2FStructure%3DStacked%2C%20Color%3DPositive.svg?alt=media`
+and
+`https://2208865902-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FuOpE0pwQaikBOHcfkMgY%2Fsites%2Fsite_hKgds%2Flogo%2F1COTQkxs73ExpvU821Kz%2FStructure%3DLined%2C%20Color%3DNegative.svg?alt=media`.
+This plugin is made and published by Innovayse.
+
+## Security
+
+- The secret word and the secret key are `Secret` settings, kept out of logs, exception messages, links and `ToString`.
+- Responses from 2Checkout are never copied into errors: a failure carries the operation, the reason, the HTTP status and the error
+  code only.
+- The merchant code and the order number are checked to be plain words before they are used in a header or a link, and ids are
+  escaped before they are put in a path or a query.
+- Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.
