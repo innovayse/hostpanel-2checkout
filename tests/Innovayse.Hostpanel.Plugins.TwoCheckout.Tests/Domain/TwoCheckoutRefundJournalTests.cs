@@ -160,12 +160,9 @@ public sealed class TwoCheckoutRefundJournalTests
     /// <param name="releasedEntries">The text of the setting.</param>
     [Theory]
     [InlineData("refund-1@2")]
-    [InlineData("refund-0@1
-refund-1@2
-refund-2@1")]
+    [InlineData("refund-0@1\nrefund-1@2\nrefund-2@1")]
     [InlineData("refund-0@1, refund-1@2;refund-2@1")]
-    [InlineData("  refund-1@2
-")]
+    [InlineData("  refund-1@2\r\n")]
     public void IsReleased_EntryInTheList_IsTrue(string releasedEntries)
     {
         Assert.True(TwoCheckoutRefundJournal.IsReleased(releasedEntries, "refund-1", 2));
