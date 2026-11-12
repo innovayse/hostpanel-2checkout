@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
@@ -27,9 +29,9 @@ public sealed class TwoCheckoutApiClientTests
     private const string UpstreamDetail = "upstream.example.test:8443";
 
     /// <summary>
-    /// The start of the warning written when 2Checkout cannot be reached, up to the type of the exception.
+    /// The start of the warning written when a call fails, up to the name of the fault.
     /// </summary>
-    private const string UnreachableWarning = "2Checkout find orders could not reach 2Checkout: ";
+    private const string UnreachableWarning = "2Checkout find orders failed: ";
 
     /// <summary>The US dollar.</summary>
     private static readonly TwoCheckoutCurrency Dollars = TwoCheckoutCurrencies.FromAlpha("USD")
@@ -233,6 +235,19 @@ public sealed class TwoCheckoutApiClientTests
     }
 
     /// <summary>
+    /// The client the host gives the plugin does not follow a redirect, so a 3xx answer reaches the plugin as it is and
+    /// the authentication header is never sent on to the address it names. The shared contract check proves it for a
+    /// client built the way the host builds one.
+    /// </summary>
+    [Fact]
+    public async Task Client_TheHostsHttpClient_DoesNotFollowARedirect()
+    {
+        await PluginHttpContract.AssertRedirectIsNotFollowedAsync(
+            () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }),
+            CancellationToken.None);
+    }
+
+    /// <summary>
     /// A connection cut while the body is read is typed as a transport failure that keeps neither the cause nor the
     /// text of the cut in the failure or in the log.
     /// </summary>
@@ -253,7 +268,7 @@ public sealed class TwoCheckoutApiClientTests
 
     /// <summary>
     /// A connection that cannot be opened is typed as a transport failure. Neither the exception nor the one it wraps
-    /// is kept: the failure and the log name no host and no port, and the log names only the type of the exception.
+    /// is kept: the failure and the log name no host and no port, and the log names only the fault.
     /// </summary>
     [Fact]
     public async Task FindOrders_UnreachableHost_IsATransportFailureThatNamesNoHost()
@@ -269,7 +284,7 @@ public sealed class TwoCheckoutApiClientTests
             () => SearchAsync(ClientOver(handler, new FixedTimeProvider(GatewayHarness.Now), logger)));
 
         AssertTransportFailureRevealsNothing(ex, logger);
-        Assert.Equal(UnreachableWarning + nameof(HttpRequestException), Assert.Single(logger.Entries).Message);
+        Assert.Equal(UnreachableWarning + nameof(PluginHttpFault.Transport), Assert.Single(logger.Entries).Message);
     }
 
     /// <summary>
@@ -293,7 +308,7 @@ public sealed class TwoCheckoutApiClientTests
         Assert.Equal("2Checkout find orders failed: no usable response.", ex.Message);
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
-        Assert.Equal("2Checkout find orders timed out", entry.Message);
+        Assert.Equal(UnreachableWarning + nameof(PluginHttpFault.TimedOut), entry.Message);
     }
 
     /// <summary>

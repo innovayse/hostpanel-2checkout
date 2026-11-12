@@ -4,6 +4,8 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
@@ -18,7 +20,8 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 /// Low-level HTTP client for the 2Checkout REST API 6.0 calls this plugin uses: the orders search and the refund of an
 /// order. Every call carries the <c>X-Avangate-Authentication</c> header, computed from the merchant code, the current
 /// time and the secret key. It turns every failure into a <see cref="TwoCheckoutApiException"/> and never logs or
-/// reports the secret key or a response body.
+/// reports the secret key or a response body. The bounded call, the bounded read and the check of the answering host
+/// are the shared <see cref="PluginHttp"/>.
 /// </summary>
 internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
 {
@@ -39,9 +42,6 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
 
     /// <summary>The format of the request time in the authentication header, in UTC.</summary>
     private const string AuthenticationDateFormat = "yyyy-MM-dd HH:mm:ss";
-
-    /// <summary>How many bytes of an answer are read from the connection at a time.</summary>
-    private const int ReadChunkBytes = 8192;
 
     /// <summary>The longest one call to 2Checkout may take before it counts as a transport failure.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
@@ -65,8 +65,11 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     /// <summary>The merchant code and the secret key.</summary>
     private readonly TwoCheckoutClientOptions _options;
 
-    /// <summary>Gives the current time, which signs every call, bounds the search and times each call out.</summary>
+    /// <summary>Gives the current time, which signs every call and bounds the search.</summary>
     private readonly TimeProvider _time;
+
+    /// <summary>The shared helper that bounds every call and every body read; it runs on the same clock.</summary>
+    private readonly PluginHttp _plugin;
 
     /// <summary>Structured logger; the key and bodies are never logged.</summary>
     private readonly ILogger _logger;
@@ -81,6 +84,7 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
         _http = http;
         _options = options;
         _time = time;
+        _plugin = new PluginHttp(time);
         _logger = logger;
     }
 
@@ -159,39 +163,29 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     }
 
     /// <summary>
-    /// Reads the body of an answer, never more than <see cref="MaxResponseBytes"/> bytes of it. The answer arrives with
-    /// its headers read only (see <see cref="SendAsync"/>), so the body is still on the wire when this starts: a body
-    /// that announces more than the cap is refused without a byte of it being read, and one that announces nothing, or
-    /// less, is read in steps and abandoned as soon as it passes the cap.
+    /// Reads the body of an answer, never more than <see cref="MaxResponseBytes"/> bytes of it, with the bounded read
+    /// of the shared helper: a body that announces more than the cap is refused without a byte of it being read, and
+    /// one that announces nothing, or less, is read in steps and abandoned as soon as it passes the cap.
     /// </summary>
-    /// <param name="content">The content of the response.</param>
+    /// <param name="response">The response, whose headers have arrived.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// The body text, or <see langword="null"/> when the body is larger than the cap and was not read.
     /// </returns>
-    private static async Task<string?> ReadBodyAsync(HttpContent content, CancellationToken ct)
+    /// <exception cref="PluginHttpException">
+    /// The connection broke or the deadline passed while the body was read.
+    /// </exception>
+    private async Task<string?> ReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        // The announced length is only the server's word, so the count of the bytes read below stays the real limit.
-        if (content.Headers.ContentLength > MaxResponseBytes)
+        try
+        {
+            var bytes = await _plugin.ReadBoundedAsync(response, MaxResponseBytes, RequestTimeout, ct);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch (PluginHttpException ex) when (ex.Fault == PluginHttpFault.TooLarge)
         {
             return null;
         }
-
-        await using var stream = await content.ReadAsStreamAsync(ct);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[ReadChunkBytes];
-        int read;
-        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
-        {
-            if (buffer.Length + read > MaxResponseBytes)
-            {
-                return null;
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
-
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     /// <summary>Sends an authenticated call and returns the body of a success answer.</summary>
@@ -219,25 +213,14 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             request.Content = new StringContent(jsonBody, Encoding.UTF8, JsonMediaType);
         }
 
-        // The deadline runs on the injected clock, so a test can end it without waiting.
-        using var deadline = new CancellationTokenSource(RequestTimeout, _time);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
-            using var response = await _http.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                linked.Token);
+            using var response = await _plugin.SendAsync(_http, request, RequestTimeout, ct);
 
-            // The host's HTTP client follows redirects, and a followed redirect carries the authentication header along
-            // (and the body, for a 307 or 308), so an answer from any other address is refused unread.
-            if (!IsApiAddress(response.RequestMessage?.RequestUri))
-            {
-                _logger.LogWarning("2Checkout {Operation} was answered from another address", operation);
-                throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnexpectedAddress);
-            }
-
-            var text = await ReadBodyAsync(response.Content, linked.Token);
+            // The host's HTTP client may follow redirects, and a followed redirect carries the authentication header
+            // along (and the body, for a 307 or 308), so an answer from any other address is refused unread.
+            PluginHttp.EnsureFinalHost(response, ApiAddress);
+            var text = await ReadBodyAsync(response, ct);
             if (!response.IsSuccessStatusCode)
             {
                 throw Failure(operation, response.StatusCode, text);
@@ -246,37 +229,34 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             return text
                 ?? throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (PluginHttpException fault)
         {
-            // Only the timeout fired: the caller did not cancel.
-            _logger.LogWarning("2Checkout {Operation} timed out", operation);
-            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
-        {
-            // A connection cut while the body is read raises an IOException, not an HttpRequestException. Only the type
-            // of the exception is kept, in the log and nowhere else: its text can name the upstream host and port.
-            _logger.LogWarning(
-                "2Checkout {Operation} could not reach 2Checkout: {Reason}",
-                operation,
-                ex.GetType().Name);
-            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport);
+            throw FromFault(operation, fault.Fault);
         }
     }
 
     /// <summary>
-    /// Tells whether an answer was given by the 2Checkout API itself: the same scheme, host and port.
+    /// Turns a fault of the shared HTTP helper into this plugin's own exception, the one place the two are mapped. The
+    /// fault carries no cause, so the log names the fault and nothing that was sent or received.
     /// </summary>
-    /// <param name="answeredFrom">
-    /// The address the answered request was finally sent to, or <see langword="null"/>.
-    /// </param>
-    /// <returns><see langword="true"/> when the address is the API address.</returns>
-    private static bool IsApiAddress(Uri? answeredFrom)
+    /// <param name="operation">What was being done.</param>
+    /// <param name="fault">What the helper reports went wrong.</param>
+    /// <returns>The exception.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="fault"/> is not one the shared helper raises here; an oversized body is handled by
+    /// <see cref="ReadBodyAsync"/>.
+    /// </exception>
+    private TwoCheckoutApiException FromFault(string operation, PluginHttpFault fault)
     {
-        return answeredFrom is not null
-            && answeredFrom.Scheme == ApiAddress.Scheme
-            && string.Equals(answeredFrom.Host, ApiAddress.Host, StringComparison.OrdinalIgnoreCase)
-            && answeredFrom.Port == ApiAddress.Port;
+        _logger.LogWarning("2Checkout {Operation} failed: {Fault}", operation, fault);
+        return fault switch
+        {
+            PluginHttpFault.UnexpectedHost =>
+                new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnexpectedAddress),
+            PluginHttpFault.Transport or PluginHttpFault.TimedOut =>
+                new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport),
+            _ => throw new ArgumentOutOfRangeException(nameof(fault), fault, "Unknown HTTP fault."),
+        };
     }
 
     /// <summary>Builds the value of the authentication header for a call made now.</summary>

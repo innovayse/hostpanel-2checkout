@@ -4,12 +4,22 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.1]
 
 ### Changed
 
+- Built against `Hostpanel.Sdk` 3.7.0 (the pin moved from 3.5.0).
+- The API client uses the SDK `PluginHttp` for the bounded call with its deadline, the bounded read of the body and the
+  check of the host that answered, and no longer keeps its own copies. A refused or dropped connection, a call past its
+  deadline, a body over 4 MiB and an answer from another address arrive as a `PluginHttpException` and are mapped to the
+  plugin's own failure kinds in one place. The tests drop those of the removed helpers and add
+  `PluginHttpContract.AssertRedirectIsNotFollowedAsync`.
+- The refund journal uses `IPluginStoreAdvanced` when the host has it: the first record of a refund id is written with
+  `SetIfAbsentAsync`, so two refunds with one id cannot both start, and a refused record gets a time to live of 30 days.
+  A started and a done record never expire, so a repeated refund id is always recognised. A full store refuses the
+  started record and no refund is sent. A host without that capability keeps the plain writes.
 - A failed call no longer carries the exception that caused it, because the text of a transport exception can name the
-  upstream host and port. The log keeps only the name of the exception type, and the failure shows the operation, the
+  upstream host and port. The log keeps only the name of the fault, and the failure shows the operation, the
   reason, the HTTP status and the error code only.
 - The 30 second limit on a call to 2Checkout is measured on the injected clock instead of the real one.
 - An answer that announces more than 4 MiB in its `Content-Length` header is refused before its body is read. A body

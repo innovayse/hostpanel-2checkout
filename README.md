@@ -10,7 +10,7 @@ invoice on the hosted checkout of 2Checkout (Verifone); the plugin reports the p
 an external plugin: a separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `2checkout`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.5.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -111,9 +111,11 @@ comes from the 2Checkout API address (scheme, host and port) and refuses an answ
 its own kind that proves nothing. A redirect that was already followed cannot be undone, so the check refuses the answer; it
 does not stop the request.
 
-The store has no compare and set, so two calls for one refund id at the same moment could both find no record. The plugin relies on
-the host's claim lease, which lets one attempt of a refund id run at a time. That is an assumption about the host, not something the
-plugin enforces.
+On a host whose store has the advanced capabilities (`IPluginStoreAdvanced`), the first record of a refund id is written only if none
+exists, so of two calls at the same moment only one starts and the other sends nothing. A refused record gets a time to live of
+30 days, the longest the host allows, so refused attempts do not pile up in the host's key quota; a started and a done record never expire. A full store refuses the started record and the refund is not sent. On a plain
+store two calls for one refund id at the same moment could both find no record, and the plugin relies on the host's claim lease, which
+lets one attempt of a refund id run at a time. That is an assumption about the host, not something the plugin enforces.
 
 ### A refund that is stuck
 
@@ -238,8 +240,8 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
   was started is not found.
 - `Pagination.Count` of a search answer is the total number of matching orders across all pages, and the `Limit` parameter is honoured
   up to 100 orders per page. The plugin raises a full page with no total and a total larger than the list it holds.
-- The host serialises the attempts of one refund id with its claim lease, because the plugin store cannot compare and set.
-- The plugin-wide store is available to the plugin from the host and keeps the refund records without expiry.
+- On a host without the advanced store capabilities, the host serialises the attempts of one refund id with its claim lease, because the plain plugin store cannot compare and set.
+- The plugin-wide store is available to the plugin from the host. A refused refund record expires after 30 days where the host supports a time to live; a started and a done record never expire.
 - Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
 
 ## Brand assets
