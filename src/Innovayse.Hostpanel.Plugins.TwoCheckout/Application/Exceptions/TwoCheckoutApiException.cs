@@ -6,7 +6,9 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 /// <summary>
 /// A call to 2Checkout failed: 2Checkout refused it, answered with something unreadable, did not answer, or said the
 /// refund was not registered. The message names the operation, the kind of failure, the HTTP status and 2Checkout's
-/// error code, and nothing else: no response body, no credential and no payer data.
+/// error code, and nothing else: no response body, no credential and no payer data. It never carries the exception that
+/// caused it, because the text of a transport exception can name the upstream host and port, and an inner exception
+/// travels with the failure into every log and error report that prints it.
 /// </summary>
 internal sealed class TwoCheckoutApiException : Exception
 {
@@ -15,14 +17,12 @@ internal sealed class TwoCheckoutApiException : Exception
     /// <param name="kind">Why the call failed.</param>
     /// <param name="httpStatus">The HTTP status, or <see langword="null"/> when there was none.</param>
     /// <param name="errorCode">2Checkout's error code, or <see langword="null"/> when it gave none.</param>
-    /// <param name="innerException">The exception that caused the failure, if any.</param>
     public TwoCheckoutApiException(
         string operation,
         TwoCheckoutFailureKind kind,
         HttpStatusCode? httpStatus = null,
-        string? errorCode = null,
-        Exception? innerException = null)
-        : base(BuildMessage(operation, kind, httpStatus, errorCode), innerException)
+        string? errorCode = null)
+        : base(BuildMessage(operation, kind, httpStatus, errorCode))
     {
         Kind = kind;
         HttpStatus = httpStatus;

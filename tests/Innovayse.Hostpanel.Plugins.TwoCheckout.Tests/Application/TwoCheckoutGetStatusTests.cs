@@ -389,7 +389,8 @@ public sealed class TwoCheckoutGetStatusTests
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => StatusAsync(harness));
 
         Assert.Equal(TwoCheckoutFailureKind.Transport, ex.Kind);
-        Assert.DoesNotContain("boom", ex.Message, StringComparison.Ordinal);
+        Assert.Null(ex.InnerException);
+        Assert.DoesNotContain("boom", ex.ToString(), StringComparison.Ordinal);
         AssertNoSecretsLogged(harness);
     }
 

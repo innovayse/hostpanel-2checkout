@@ -451,7 +451,8 @@ public sealed class TwoCheckoutRefundTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
 
         Assert.Equal(TwoCheckoutFailureKind.Transport, ex.Kind);
-        Assert.DoesNotContain("boom", ex.Message, StringComparison.Ordinal);
+        Assert.Null(ex.InnerException);
+        Assert.DoesNotContain("boom", ex.ToString(), StringComparison.Ordinal);
         Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
         Assert.DoesNotContain(
             harness.Logger.Entries,

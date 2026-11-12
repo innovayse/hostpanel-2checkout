@@ -258,8 +258,12 @@ This plugin is made and published by Innovayse.
 
 - The secret word and the secret key are `Secret` settings, kept out of logs, exception messages, links and `ToString`.
 - Responses from 2Checkout are never copied into errors: a failure carries the operation, the reason, the HTTP status and the error
-  code only, and the error code is kept only when it is 1 to 64 capital letters, digits and underscores. An answer is read up to
-  4 MiB, never more.
+  code only, and the error code is kept only when it is 1 to 64 capital letters, digits and underscores.
+- A failure never carries the exception that caused it, because the text of a transport exception can name the upstream
+  host and port. The log names only the type of the exception.
+- An answer is read up to 4 MiB, never more. One that announces more in its `Content-Length` header is refused before
+  its body is read, and one that announces nothing, or less, is counted as it arrives and abandoned past the limit. A
+  call that takes longer than 30 seconds is a transport failure.
 - The merchant code and the order number are checked to be plain words before they are used in a header or a link, and ids are
   escaped before they are put in a path or a query.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.

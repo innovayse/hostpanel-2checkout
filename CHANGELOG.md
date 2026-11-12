@@ -6,6 +6,16 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A failed call no longer carries the exception that caused it, because the text of a transport exception can name the
+  upstream host and port. The log keeps only the name of the exception type, and the failure shows the operation, the
+  reason, the HTTP status and the error code only.
+- The 30 second limit on a call to 2Checkout is measured on the injected clock instead of the real one.
+- An answer that announces more than 4 MiB in its `Content-Length` header is refused before its body is read. A body
+  that announces nothing, or less, is still counted as it arrives and abandoned past 4 MiB.
+- The `.editorconfig` no longer carries the SDK container note and the migrations section copied from the host.
+
 ## [1.0.0] - 2026-11-12
 
 ### Added
