@@ -242,13 +242,15 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     /// <param name="operation">What was being done.</param>
     /// <param name="fault">What the helper reports went wrong.</param>
     /// <returns>The exception.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="fault"/> is not a defined fault.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="fault"/> is not one the shared helper raises here; an oversized body is handled by
+    /// <see cref="ReadBodyAsync"/>.
+    /// </exception>
     private TwoCheckoutApiException FromFault(string operation, PluginHttpFault fault)
     {
         _logger.LogWarning("2Checkout {Operation} failed: {Fault}", operation, fault);
         return fault switch
         {
-            PluginHttpFault.TooLarge => new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer),
             PluginHttpFault.UnexpectedHost =>
                 new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnexpectedAddress),
             PluginHttpFault.Transport or PluginHttpFault.TimedOut =>
