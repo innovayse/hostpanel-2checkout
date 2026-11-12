@@ -1,5 +1,3 @@
-using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
-
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
