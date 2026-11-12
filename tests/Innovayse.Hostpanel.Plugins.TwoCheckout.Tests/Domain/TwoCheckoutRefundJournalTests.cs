@@ -4,8 +4,8 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
 /// <summary>
-/// The record kept of every refund of the host: its key, its text, how it is read back, and which attempts
-/// an administrator released.
+/// The record kept of every refund of the host: its key, its text, how it is read back, and which attempts an
+/// administrator released.
 /// </summary>
 public sealed class TwoCheckoutRefundJournalTests
 {

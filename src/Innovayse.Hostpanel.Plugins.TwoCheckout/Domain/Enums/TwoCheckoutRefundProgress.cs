@@ -14,8 +14,8 @@ internal enum TwoCheckoutRefundProgress
     Done = 2,
 
     /// <summary>
-    /// 2Checkout refused the refund and so proved it did nothing; the number of the attempt stays recorded, so the
-    /// next attempt gets a higher one and a release of the refused attempt can never apply to it.
+    /// 2Checkout refused the refund and so proved it did nothing; the number of the attempt stays recorded, so the next
+    /// attempt gets a higher one and a release of the refused attempt can never apply to it.
     /// </summary>
     Refused = 3,
 }

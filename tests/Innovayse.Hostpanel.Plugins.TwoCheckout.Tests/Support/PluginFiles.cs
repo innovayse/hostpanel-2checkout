@@ -100,8 +100,7 @@ internal static class PluginFiles
     /// <summary>Reads the pixel size of a WebP image from its header.</summary>
     /// <param name="bytes">The file content.</param>
     /// <returns>
-    /// The width and height, or <see langword="null"/> when the content is not a lossy, lossless or
-    /// extended WebP image.
+    /// The width and height, or <see langword="null"/> if the content is not a lossy, lossless or extended WebP image.
     /// </returns>
     public static (int Width, int Height)? ReadWebpSize(byte[] bytes)
     {

@@ -53,8 +53,8 @@ public sealed class TwoCheckoutCurrenciesTests
     }
 
     /// <summary>
-    /// Every code is three capital letters and listed once, and every numeric code is three digits that no
-    /// other currency has.
+    /// Every code is three capital letters and listed once, and every numeric code is three digits that no other
+    /// currency has.
     /// </summary>
     [Fact]
     public void EveryCurrency_HasAUniqueWellFormedCode()

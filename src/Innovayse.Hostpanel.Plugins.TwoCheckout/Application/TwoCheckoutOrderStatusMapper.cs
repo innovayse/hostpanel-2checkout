@@ -6,8 +6,8 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 
 /// <summary>
-/// Turns the orders 2Checkout holds for a payment into the status the host understands. Every status handed to the
-/// host is built here.
+/// Turns the orders 2Checkout holds for a payment into the status the host understands. Every status handed to the host
+/// is built here.
 /// </summary>
 internal static class TwoCheckoutOrderStatusMapper
 {
@@ -60,8 +60,8 @@ internal static class TwoCheckoutOrderStatusMapper
     }
 
     /// <summary>
-    /// Finds the order a payment or a refund stands on: exactly one complete order among the orders of the payment,
-    /// and one that the expectation trusts. This is the one place that decides it.
+    /// Finds the order a payment or a refund stands on: exactly one complete order among the orders of the payment, and
+    /// one that the expectation trusts. This is the one place that decides it.
     /// </summary>
     /// <param name="orders">The orders found under the external reference of the payment.</param>
     /// <param name="expectation">What an order must be to count as the payment.</param>

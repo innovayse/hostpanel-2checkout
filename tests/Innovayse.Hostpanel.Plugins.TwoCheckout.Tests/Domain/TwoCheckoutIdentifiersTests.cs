@@ -56,8 +56,7 @@ public sealed class TwoCheckoutIdentifiersTests
     }
 
     /// <summary>
-    /// A missing, empty, spaced or quoted merchant code, which could break out of the authentication header,
-    /// is refused.
+    /// A blank, spaced or quoted merchant code, which could break out of the authentication header, is refused.
     /// </summary>
     /// <param name="merchantCode">The merchant code.</param>
     [Theory]

@@ -14,6 +14,9 @@ internal sealed class FakePluginStore : IPluginStore
     /// <summary>The failure the chosen write raises.</summary>
     private Exception? _writeFailure;
 
+    /// <summary>What happens just before the chosen write fails, or <see langword="null"/>.</summary>
+    private Action? _beforeFailure;
+
     /// <summary>How many writes were attempted so far.</summary>
     private int _writes;
 
@@ -25,10 +28,15 @@ internal sealed class FakePluginStore : IPluginStore
     /// </summary>
     /// <param name="number">The number of the write that fails, counted from one.</param>
     /// <param name="failure">The failure that write raises.</param>
-    public void FailWriteNumber(int number, Exception failure)
+    /// <param name="beforeFailing">
+    /// Something that happens just before the write fails, such as the caller cancelling; <see langword="null"/> for
+    /// nothing.
+    /// </param>
+    public void FailWriteNumber(int number, Exception failure, Action? beforeFailing = null)
     {
         _failingWrite = number;
         _writeFailure = failure;
+        _beforeFailure = beforeFailing;
     }
 
     /// <summary>Makes every later write succeed again, as a store that is back does.</summary>
@@ -36,6 +44,7 @@ internal sealed class FakePluginStore : IPluginStore
     {
         _failingWrite = 0;
         _writeFailure = null;
+        _beforeFailure = null;
     }
 
     /// <inheritdoc/>
@@ -50,6 +59,7 @@ internal sealed class FakePluginStore : IPluginStore
         _writes++;
         if (_writes == _failingWrite && _writeFailure is not null)
         {
+            _beforeFailure?.Invoke();
             throw _writeFailure;
         }
 

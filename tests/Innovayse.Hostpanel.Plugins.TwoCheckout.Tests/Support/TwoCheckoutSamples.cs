@@ -42,8 +42,7 @@ internal static class TwoCheckoutSamples
     }
 
     /// <summary>
-    /// Builds one order as the orders search returns it. A <see langword="null"/> text or number leaves
-    /// the member out.
+    /// Builds one order as the orders search returns it. A <see langword="null"/> text or number leaves the member out.
     /// </summary>
     /// <param name="refNo">The reference number.</param>
     /// <param name="reference">The external reference.</param>

@@ -40,14 +40,17 @@ internal sealed class TwoCheckoutApiException : Exception
 
     /// <summary>
     /// Gets whether the failure proves that the call changed nothing at 2Checkout: it said the refund was not
-    /// registered, or it refused the call with a client error. A timeout, a server error, a throttled call and an
-    /// unreadable answer prove nothing, because the call may have been carried out.
+    /// registered, or it refused the call with a client error. A timeout, a conflict (which can mean the call is
+    /// already in progress), a server error, a throttled call, an unreadable answer and an answer from another address
+    /// prove nothing, because the call may have been carried out. That a client error means nothing was refunded is an
+    /// assumption about 2Checkout, listed in the README.
     /// </summary>
     public bool IsDefiniteRefusal =>
         Kind == TwoCheckoutFailureKind.RefundNotDone
         || (Kind == TwoCheckoutFailureKind.Refused
             && HttpStatus is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
             and not HttpStatusCode.RequestTimeout
+            and not HttpStatusCode.Conflict
             and not HttpStatusCode.TooManyRequests);
 
     /// <summary>Builds the message from the parts that are safe to show.</summary>
@@ -56,6 +59,7 @@ internal sealed class TwoCheckoutApiException : Exception
     /// <param name="httpStatus">The HTTP status, or <see langword="null"/>.</param>
     /// <param name="errorCode">2Checkout's error code, or <see langword="null"/>.</param>
     /// <returns>The message.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a defined failure kind.</exception>
     private static string BuildMessage(
         string operation,
         TwoCheckoutFailureKind kind,
@@ -69,7 +73,8 @@ internal sealed class TwoCheckoutApiException : Exception
             TwoCheckoutFailureKind.UnreadableAnswer => "unreadable answer",
             TwoCheckoutFailureKind.IncompleteOrderList => "the list of orders is incomplete",
             TwoCheckoutFailureKind.RefundNotDone => "the refund was not registered",
-            _ => "unknown failure",
+            TwoCheckoutFailureKind.UnexpectedAddress => "the answer came from another address",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a defined failure kind."),
         };
         var code = string.IsNullOrEmpty(errorCode) ? string.Empty : $" {errorCode}";
         return $"2Checkout {operation} failed: {reason}{code}.";

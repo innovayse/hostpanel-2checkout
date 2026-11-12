@@ -40,8 +40,7 @@ public sealed partial class PluginListingTests
     private static partial Regex TagPattern();
 
     /// <summary>
-    /// Asserts that an image is a real WebP inside the marketplace limits and has exactly the size every
-    /// listing image has.
+    /// Asserts that an image is a real WebP inside the marketplace limits and has exactly the listing image size.
     /// </summary>
     /// <param name="file">The image file.</param>
     private static void AssertListingImage(string file)

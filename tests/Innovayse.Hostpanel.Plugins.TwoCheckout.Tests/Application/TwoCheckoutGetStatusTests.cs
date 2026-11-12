@@ -125,8 +125,8 @@ public sealed class TwoCheckoutGetStatusTests
     }
 
     /// <summary>
-    /// The search is one authenticated GET, scoped to the reference, to test orders in test mode, and to a
-    /// window of ninety days.
+    /// The search is one authenticated GET, scoped to the reference, to test orders in test mode, and to a window of
+    /// ninety days.
     /// </summary>
     [Fact]
     public async Task GetStatus_SendsOneAuthenticatedScopedSearch()
@@ -314,8 +314,7 @@ public sealed class TwoCheckoutGetStatusTests
     }
 
     /// <summary>
-    /// A good complete order next to a complete order that does not check out is still ambiguous: pending
-    /// with a warning.
+    /// A good order next to a complete order that does not check out is still ambiguous: pending with a warning.
     /// </summary>
     [Fact]
     public async Task GetStatus_GoodAndBadCompleteOrders_IsPendingWithAWarning()
@@ -329,8 +328,8 @@ public sealed class TwoCheckoutGetStatusTests
     }
 
     /// <summary>
-    /// A failure status is raised, never mapped to a state, so the host asks again: an unknown order is not a
-    /// declined one here.
+    /// A failure status is raised, never mapped to a state, so the host asks again: an unknown order is not a declined
+    /// one here.
     /// </summary>
     /// <param name="status">The HTTP status 2Checkout answers with.</param>
     [Theory]
@@ -419,8 +418,8 @@ public sealed class TwoCheckoutGetStatusTests
     }
 
     /// <summary>
-    /// An answer that is not the JSON the search promises is raised as unreadable instead of being taken for
-    /// the case of no order.
+    /// An answer that is not the JSON the search promises is raised as unreadable instead of being taken for the case
+    /// of no order.
     /// </summary>
     /// <param name="body">The body of the answer.</param>
     [Theory]
@@ -465,8 +464,8 @@ public sealed class TwoCheckoutGetStatusTests
     }
 
     /// <summary>
-    /// A search that reports more orders than it lists is raised, because a complete order could be on a page that
-    /// was not read.
+    /// A search that reports more orders than it lists is raised, because a complete order could be on a page that was
+    /// not read.
     /// </summary>
     [Fact]
     public async Task GetStatus_IncompleteList_IsRaised()

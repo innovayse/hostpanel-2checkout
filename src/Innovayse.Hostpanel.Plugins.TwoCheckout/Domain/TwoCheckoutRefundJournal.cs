@@ -6,9 +6,9 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
-/// The record the plugin keeps of every refund it makes under a refund id of the host. 2Checkout has no idempotency
-/// key for a refund and its order does not report how much was refunded, so a retry cannot be told from a new refund
-/// by asking 2Checkout. The plugin writes <see cref="TwoCheckoutRefundProgress.Started"/> before it calls 2Checkout and
+/// The record the plugin keeps of every refund it makes under a refund id of the host. 2Checkout has no idempotency key
+/// for a refund and its order does not report how much was refunded, so a retry cannot be told from a new refund by
+/// asking 2Checkout. The plugin writes <see cref="TwoCheckoutRefundProgress.Started"/> before it calls 2Checkout and
 /// <see cref="TwoCheckoutRefundProgress.Done"/> after, and a retry reads the record first. Every record carries the
 /// number of the attempt it belongs to, which only grows for a refund id; an administrator releases one attempt by
 /// naming it, so a release can never apply to a later attempt. This type writes and reads the text that is stored, and
@@ -54,8 +54,7 @@ internal static class TwoCheckoutRefundJournal
     private static readonly char[] ReleaseSeparators = [',', ';', ' ', '\t', '\r', '\n'];
 
     /// <summary>
-    /// Makes the id of a refund the host gave no id for, so it is recorded like any other and never matches
-    /// an earlier one.
+    /// Makes the id of a refund the host gave no id for, so it is recorded like any other and never matches another.
     /// </summary>
     /// <returns>A new random id of 32 hex digits.</returns>
     public static string NewRefundId()
@@ -64,8 +63,7 @@ internal static class TwoCheckoutRefundJournal
     }
 
     /// <summary>
-    /// Gets the store key of a refund. The refund id is hashed, so a key is always a valid store key
-    /// whatever the id holds.
+    /// Gets the store key of a refund. The refund id is hashed, so a key is always valid whatever the id holds.
     /// </summary>
     /// <param name="refundId">The host's stable refund id.</param>
     /// <returns>The key, <c>refund:</c> followed by the SHA-256 of the id as lower-case hex.</returns>
@@ -187,7 +185,7 @@ internal static class TwoCheckoutRefundJournal
     /// there.
     /// </summary>
     /// <param name="releasedEntries">
-    /// The text of the <c>refund_release_ids</c> setting: entries from <see cref="ReleaseEntryFor"/> separated by
+    /// The text of the <c>refund_release_entries</c> setting: entries from <see cref="ReleaseEntryFor"/> separated by
     /// commas, semicolons or white space; may be <see langword="null"/>.
     /// </param>
     /// <param name="refundId">The host's stable refund id.</param>

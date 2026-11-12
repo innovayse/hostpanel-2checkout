@@ -3,8 +3,8 @@ using Microsoft.Extensions.Logging;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 /// <summary>
-/// A logger that keeps every entry, so a test can prove that a line was written at the right level and that a
-/// secret was not.
+/// A logger that keeps every entry, so a test can prove that a line was written at the right level and that a secret
+/// was not.
 /// </summary>
 /// <typeparam name="T">The category the logger belongs to.</typeparam>
 internal sealed class CapturingLogger<T> : ILogger<T>

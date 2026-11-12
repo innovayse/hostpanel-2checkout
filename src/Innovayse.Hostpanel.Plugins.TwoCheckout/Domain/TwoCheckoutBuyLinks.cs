@@ -4,8 +4,8 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
 /// Builds the hosted ConvertPlus buy link the payer pays on. The link is one dynamic product with one unit. Every
-/// parameter 2Checkout requires a signature for is signed with the buy link secret word, so the payer cannot change
-/// the amount, the currency or the reference; the secret word itself is never in the link.
+/// parameter 2Checkout requires a signature for is signed with the buy link secret word, so the payer cannot change the
+/// amount, the currency or the reference; the secret word itself is never in the link.
 /// </summary>
 internal static class TwoCheckoutBuyLinks
 {
@@ -91,7 +91,7 @@ internal static class TwoCheckoutBuyLinks
             new(DynamicParameter, One),
             new(TangibleParameter, Zero),
         };
-        if (link.Mode == TwoCheckoutMode.Test)
+        if (TwoCheckoutModes.IsTest(link.Mode))
         {
             all.Add(new KeyValuePair<string, string>(TestParameter, One));
         }

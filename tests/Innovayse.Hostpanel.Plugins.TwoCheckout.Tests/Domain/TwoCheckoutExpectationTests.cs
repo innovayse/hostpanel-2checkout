@@ -42,8 +42,7 @@ public sealed class TwoCheckoutExpectationTests
     }
 
     /// <summary>
-    /// The merchant code and the currency are compared without case, because 2Checkout writes the currency
-    /// in lower case.
+    /// The merchant code and the currency are compared without case, as 2Checkout writes the currency in lower case.
     /// </summary>
     [Fact]
     public void Trust_CaseOfMerchantAndCurrency_DoesNotMatter()
@@ -64,6 +63,13 @@ public sealed class TwoCheckoutExpectationTests
         Assert.Null(Expect(TwoCheckoutMode.Test).Trust(live));
         Assert.NotNull(Expect(TwoCheckoutMode.Live).Trust(live));
         Assert.Null(Expect(TwoCheckoutMode.Live).Trust(Good()));
+    }
+
+    /// <summary>A mode that is not defined is refused, never read as live.</summary>
+    [Fact]
+    public void Trust_UndefinedMode_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Expect((TwoCheckoutMode)99).Trust(Good()));
     }
 
     /// <summary>An order that does not say whether it is a test order is refused in both modes.</summary>

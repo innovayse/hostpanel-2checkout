@@ -125,6 +125,65 @@ public sealed class TwoCheckoutApiClientTests
         Assert.Equal(10.5m, body.RootElement.GetProperty("amount").GetDecimal());
     }
 
+    /// <summary>
+    /// An answer that comes from another address, as a followed redirect gives it, is refused unread and typed as such,
+    /// whatever its status or body.
+    /// </summary>
+    /// <param name="status">The status of the answer that was followed.</param>
+    /// <param name="address">The address the answer came from.</param>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "https://elsewhere.example.test/rest/6.0/orders/")]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "https://elsewhere.example.test/rest/6.0/orders/")]
+    [InlineData(HttpStatusCode.OK, "http://api.2checkout.com/rest/6.0/orders/")]
+    [InlineData(HttpStatusCode.OK, "https://api.2checkout.com.elsewhere.example.test/rest/6.0/orders/")]
+    public async Task FindOrders_AnswerFromAnotherAddress_IsRefused(HttpStatusCode status, string address)
+    {
+        var handler = new FakeHttpMessageHandler();
+        var answer = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        handler.ReplyFromElsewhere(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, status, new Uri(address), answer);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
+            () => Client(handler)
+                .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnexpectedAddress, ex.Kind);
+        Assert.False(ex.IsDefiniteRefusal);
+    }
+
+    /// <summary>A refund answered from another address is not taken for a confirmation.</summary>
+    [Fact]
+    public async Task RefundOrder_AnswerFromAnotherAddress_IsRefused()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var elsewhere = new Uri("https://elsewhere.example.test/refund");
+        handler.ReplyFromElsewhere(
+            HttpMethod.Post,
+            TwoCheckoutSamples.RefundPath("42"),
+            HttpStatusCode.OK,
+            elsewhere,
+            "true");
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
+            () => Client(handler).RefundOrderAsync("42", 1050, Dollars, "Other", CancellationToken.None));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnexpectedAddress, ex.Kind);
+    }
+
+    /// <summary>A connection cut while the body is read is typed as a transport failure.</summary>
+    [Fact]
+    public async Task FindOrders_ConnectionCutWhileReading_IsATransportFailure()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.FailWhileReading(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, new IOException("connection reset"));
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
+            () => Client(handler)
+                .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None));
+
+        Assert.Equal(TwoCheckoutFailureKind.Transport, ex.Kind);
+        Assert.DoesNotContain("connection reset", ex.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The client options describe themselves without the key.</summary>
     [Fact]
     public void Options_ToString_HidesTheKey()

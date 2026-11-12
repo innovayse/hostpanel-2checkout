@@ -16,17 +16,17 @@ internal static class TwoCheckoutEndpoints
 
     /// <summary>
     /// How many days back the search looks. An assumption, not a documented limit. The orders search page,
-    /// <c>docs.2checkout.com/api-reference/reference/order</c>, says the search returns only the last seven days
-    /// unless a start date is given. The page "Refunding an order", under the use cases of the 2Checkout API
-    /// documentation, says an order older than three months cannot be refunded. Three months are 89 to 92 days, so
-    /// ninety days only approximates the refund window: a payment older than ninety days is no longer one this plugin
-    /// acts on, and one a day or two short of the 2Checkout limit may be missed.
+    /// <c>docs.2checkout.com/api-reference/reference/order</c>, says the search returns only the last seven days unless
+    /// a start date is given. The page "Refunding an order", under the use cases of the 2Checkout API documentation,
+    /// says an order older than three months cannot be refunded. Three months are 89 to 92 days, so ninety days only
+    /// approximates the refund window: a payment older than ninety days is no longer one this plugin acts on, and one a
+    /// day or two short of the 2Checkout limit may be missed.
     /// </summary>
     public const int SearchDays = 90;
 
     /// <summary>
-    /// The most orders one page of the search is asked to hold. An assumption: the <c>Limit</c> parameter is
-    /// honoured up to this value (see the README, "Assumptions to verify in the test account").
+    /// The most orders one page of the search is asked to hold. An assumption: the <c>Limit</c> parameter is honoured
+    /// up to this value (see the README, "Assumptions to verify in the test account").
     /// </summary>
     public const int OrdersPerPage = 100;
 

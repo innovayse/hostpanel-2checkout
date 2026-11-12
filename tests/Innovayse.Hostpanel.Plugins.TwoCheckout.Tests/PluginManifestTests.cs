@@ -132,8 +132,8 @@ public sealed class PluginManifestTests
         Assert.True(settings[TwoCheckoutConfigKeys.MerchantCode].Required);
         Assert.Equal(PluginSettingType.Text, settings[TwoCheckoutConfigKeys.RefundReason].Type);
         Assert.False(settings[TwoCheckoutConfigKeys.RefundReason].Required);
-        Assert.Equal(PluginSettingType.Textarea, settings[TwoCheckoutConfigKeys.RefundReleaseIds].Type);
-        Assert.False(settings[TwoCheckoutConfigKeys.RefundReleaseIds].Required);
+        Assert.Equal(PluginSettingType.Textarea, settings[TwoCheckoutConfigKeys.RefundReleaseEntries].Type);
+        Assert.False(settings[TwoCheckoutConfigKeys.RefundReleaseEntries].Required);
 
         var mode = settings[TwoCheckoutConfigKeys.Mode];
         Assert.Equal(PluginSettingType.Select, mode.Type);
@@ -157,7 +157,7 @@ public sealed class PluginManifestTests
             TwoCheckoutConfigKeys.SecretKey,
             TwoCheckoutConfigKeys.Currency,
             TwoCheckoutConfigKeys.RefundReason,
-            TwoCheckoutConfigKeys.RefundReleaseIds,
+            TwoCheckoutConfigKeys.RefundReleaseEntries,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(read, declared);
@@ -187,8 +187,8 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The labels of the mode options are text keys with a sentence in every language, so the admin sees them
-    /// in their own language.
+    /// The labels of the mode options are text keys with a sentence in every language, so the admin sees them in their
+    /// own language.
     /// </summary>
     [Fact]
     public void Manifest_ModeOptionLabels_AreLocalisedInEveryLanguage()
@@ -244,8 +244,8 @@ public sealed class PluginManifestTests
 
     /// <summary>
     /// The icon is 2Checkout's official logo: the fill and the path data of every shape hash to the value taken from
-    /// the stacked logo file the 2Checkout documentation site publishes (the source named in the readme), so an edit
-    /// or a redraw fails here.
+    /// the stacked logo file the 2Checkout documentation site publishes (the source named in the readme), so an edit or
+    /// a redraw fails here.
     /// </summary>
     [Fact]
     public void Manifest_IconUsesTheOfficialLogoShapes()
@@ -263,8 +263,8 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest names an icon inside the package, a hex colour for the fallback block, and the icon file ships
-    /// and is a plain SVG: an <c>svg</c> root, no script, no event handler and no reference outside the document.
+    /// The manifest names an icon inside the package, a hex colour for the fallback block, and the icon file ships and
+    /// is a plain SVG: an <c>svg</c> root, no script, no event handler and no reference outside the document.
     /// </summary>
     [Fact]
     public void Manifest_IconIsAPlainSvgInsideThePackage()

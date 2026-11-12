@@ -4,8 +4,7 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
 /// <summary>
-/// The conversion between minor units and 2Checkout's decimal amounts: exact to the minor unit, with no
-/// rounding and no overflow.
+/// The conversion between minor units and 2Checkout's decimal amounts: exact, with no rounding and no overflow.
 /// </summary>
 public sealed class TwoCheckoutAmountsTests
 {
@@ -87,8 +86,7 @@ public sealed class TwoCheckoutAmountsTests
     }
 
     /// <summary>
-    /// An amount that would have to be rounded, is not above zero, or is too large for a minor unit is
-    /// never converted.
+    /// An amount that would have to be rounded, is not above zero, or is too large for a minor unit is never converted.
     /// </summary>
     /// <param name="alpha">The currency code.</param>
     /// <param name="amount">The amount as text, parsed with the invariant culture.</param>

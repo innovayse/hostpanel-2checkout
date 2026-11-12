@@ -4,8 +4,8 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Interfaces;
 
 /// <summary>
-/// The calls this plugin makes to 2Checkout. The application layer depends on this port, never on the HTTP
-/// client behind it.
+/// The calls this plugin makes to 2Checkout. The application layer depends on this port, never on the HTTP client
+/// behind it.
 /// </summary>
 internal interface ITwoCheckoutApi
 {

@@ -21,8 +21,7 @@ public sealed class TwoCheckoutCreatePaymentTests
     }
 
     /// <summary>
-    /// The gateway order id is the external reference, with the prefix, and the payer is sent to the hosted
-    /// checkout of 2Checkout.
+    /// The gateway order id is the external reference, with the prefix, and the payer is sent to the hosted checkout.
     /// </summary>
     [Fact]
     public async Task CreatePayment_ReturnsTheReferenceAndTheHostedCheckout()
@@ -52,8 +51,8 @@ public sealed class TwoCheckoutCreatePaymentTests
     }
 
     /// <summary>
-    /// The link carries the amount to the cent, the configured currency, the merchant code, the reference
-    /// and the return address.
+    /// The link carries the amount to the cent, the configured currency, the merchant code, the reference and the
+    /// return address.
     /// </summary>
     [Fact]
     public async Task CreatePayment_LinkCarriesWhatThePayerPays()
@@ -100,8 +99,8 @@ public sealed class TwoCheckoutCreatePaymentTests
     }
 
     /// <summary>
-    /// The signature on the link is the HMAC of the serialized signed values under the secret word, and the secret
-    /// word is not in the link.
+    /// The signature on the link is the HMAC of the serialized signed values under the secret word, and the secret word
+    /// is not in the link.
     /// </summary>
     [Fact]
     public async Task CreatePayment_LinkIsSignedWithTheSecretWordAndNeverCarriesIt()

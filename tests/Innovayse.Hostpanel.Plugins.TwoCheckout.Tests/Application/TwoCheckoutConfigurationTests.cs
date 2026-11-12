@@ -98,8 +98,7 @@ public sealed class TwoCheckoutConfigurationTests
     }
 
     /// <summary>
-    /// A mode other than test or live is refused, so a typo cannot reach real money, and the refusal names
-    /// the setting.
+    /// A mode other than test or live is refused, so a typo cannot reach real money, and the refusal names the setting.
     /// </summary>
     [Fact]
     public async Task Mode_Unknown_Throws()

@@ -3,8 +3,8 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
 
 /// <summary>
-/// The two keyed hashes, checked against the worked examples of the 2Checkout documentation and against values
-/// computed by hand.
+/// The two keyed hashes, checked against the worked examples of the 2Checkout documentation and against values computed
+/// by hand.
 /// </summary>
 public sealed class TwoCheckoutSignaturesTests
 {
@@ -48,8 +48,7 @@ public sealed class TwoCheckoutSignaturesTests
     }
 
     /// <summary>
-    /// A value with special characters is serialized with its length in bytes, not in characters, as
-    /// the documentation says.
+    /// A value with special characters is serialized with its length in bytes, not in characters, as documented.
     /// </summary>
     [Fact]
     public void ForBuyLink_NonAsciiValue_CountsBytes()

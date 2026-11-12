@@ -18,9 +18,8 @@ internal sealed record TwoCheckoutExpectation(
 {
     /// <summary>
     /// Checks an order against the expectation: it has a reference number, carries the requested external reference,
-    /// belongs to the configured merchant, is a test order exactly when the mode is test (an order that does not say
-    /// is refused), was paid in the configured currency, and its value is a positive amount that fits the
-    /// currency without rounding.
+    /// belongs to the configured merchant, is a test order exactly when the mode is test (an order that does not say is
+    /// refused), was paid in the configured currency, and its value is a positive amount that fits it exactly.
     /// </summary>
     /// <param name="order">The order as 2Checkout reports it.</param>
     /// <returns>The order as a paid order when everything checks out, otherwise <see langword="null"/>.</returns>
@@ -35,7 +34,7 @@ internal sealed record TwoCheckoutExpectation(
 
         var belongsHere = string.Equals(order.ExternalReference, ExternalReference, StringComparison.Ordinal)
             && string.Equals(order.MerchantCode, MerchantCode, StringComparison.OrdinalIgnoreCase)
-            && order.TestOrder == (Mode == TwoCheckoutMode.Test)
+            && order.TestOrder == TwoCheckoutModes.IsTest(Mode)
             && string.Equals(order.Currency, Currency.Alpha, StringComparison.OrdinalIgnoreCase);
         if (!belongsHere)
         {

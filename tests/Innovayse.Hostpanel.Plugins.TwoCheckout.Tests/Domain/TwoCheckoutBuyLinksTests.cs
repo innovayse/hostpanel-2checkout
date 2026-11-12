@@ -34,6 +34,15 @@ public sealed class TwoCheckoutBuyLinksTests
         return new TwoCheckoutBuyLink("TESTMERCH", Dollars, 1050, productName, "hostpanel-INV-1", ReturnUrl, mode);
     }
 
+    /// <summary>A link for a mode that is not defined is refused, never made a link for real money.</summary>
+    [Fact]
+    public void Create_UndefinedMode_Throws()
+    {
+        var link = Link((TwoCheckoutMode)99);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => TwoCheckoutBuyLinks.Create(link, SecretWord));
+    }
+
     /// <summary>Splits a link into its decoded parameters, in the order they appear.</summary>
     /// <param name="url">The link.</param>
     /// <returns>The parameter names and decoded values.</returns>
@@ -49,8 +58,8 @@ public sealed class TwoCheckoutBuyLinksTests
     }
 
     /// <summary>
-    /// Computes the HMAC-SHA256 of a message the way the 2Checkout documentation describes, independently of
-    /// the code under test.
+    /// Computes the HMAC-SHA256 of a message the way the 2Checkout documentation describes, independently of the code
+    /// under test.
     /// </summary>
     /// <param name="message">The serialized values.</param>
     /// <returns>The hash as lower-case hex.</returns>
@@ -93,8 +102,7 @@ public sealed class TwoCheckoutBuyLinksTests
     }
 
     /// <summary>
-    /// The signature covers exactly the parameters 2Checkout requires a signature for, sorted by name, and
-    /// none of the others.
+    /// The signature covers exactly the parameters 2Checkout requires a signature for, sorted by name, and no others.
     /// </summary>
     [Fact]
     public void Create_SignsTheRequiredParametersOnly()

@@ -36,6 +36,28 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         Enqueue(method, path, new FakeReply(HttpStatusCode.OK, string.Empty, failure));
     }
 
+    /// <summary>
+    /// Sets up a route whose answer comes from another address, as the answer of a followed redirect does.
+    /// </summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="status">The status of the answer.</param>
+    /// <param name="answeredFrom">The address the answer comes from.</param>
+    /// <param name="body">The body to answer.</param>
+    public void ReplyFromElsewhere(HttpMethod method, string path, HttpStatusCode status, Uri answeredFrom, string body)
+    {
+        Enqueue(method, path, new FakeReply(status, body, AnsweredFrom: answeredFrom));
+    }
+
+    /// <summary>Sets up a route whose body cannot be read to the end, as a connection cut in the middle does.</summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="failure">The exception raised while the body is read.</param>
+    public void FailWhileReading(HttpMethod method, string path, Exception failure)
+    {
+        Enqueue(method, path, new FakeReply(HttpStatusCode.OK, string.Empty, BodyFailure: failure));
+    }
+
     /// <summary>Counts the requests received on a route.</summary>
     /// <param name="method">The HTTP method of the route.</param>
     /// <param name="path">The absolute path of the route.</param>
@@ -74,9 +96,13 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
             throw reply.Failure;
         }
 
+        // The real HTTP stack sets the request that was finally answered, which differs after a followed redirect.
         return new HttpResponseMessage(reply.Status)
         {
-            Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            RequestMessage = new HttpRequestMessage(request.Method, reply.AnsweredFrom ?? uri),
+            Content = reply.BodyFailure is null
+                ? new StringContent(reply.Body, Encoding.UTF8, "application/json")
+                : new FailingContent(reply.BodyFailure),
         };
     }
 

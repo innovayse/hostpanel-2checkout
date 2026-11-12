@@ -6,10 +6,10 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests;
 
 /// <summary>
 /// What a release must carry so the marketplace can show it completely: the optional manifest members that state the
-/// host range, the permissions, the licence and the documentation and support links, and a <c>CHANGELOG.md</c>
-/// section for the version, because the changelog ships inside the signed package and the marketplace takes the
-/// release notes of the uploaded version from it. The marketplace refuses a version without notes, so these tests
-/// fail first, in this repository, instead of at publish time.
+/// host range, the permissions, the licence and the documentation and support links, and a <c>CHANGELOG.md</c> section
+/// for the version, because the changelog ships inside the signed package and the marketplace takes the release notes
+/// of the uploaded version from it. The marketplace refuses a version without notes, so these tests fail first, in this
+/// repository, instead of at publish time.
 /// </summary>
 public sealed class ReleaseMetadataTests
 {
@@ -119,8 +119,8 @@ public sealed class ReleaseMetadataTests
     }
 
     /// <summary>
-    /// The changelog has a section for the version being released, long enough for the marketplace to accept
-    /// it as release notes.
+    /// The changelog has a section for the version being released, long enough for the marketplace to accept it as
+    /// release notes.
     /// </summary>
     [Fact]
     public void Changelog_HasReleaseNotesForTheVersion()

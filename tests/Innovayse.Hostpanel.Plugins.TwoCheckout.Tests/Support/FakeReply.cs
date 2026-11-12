@@ -10,4 +10,15 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 /// <param name="Failure">
 /// The exception to raise instead of answering, or <see langword="null"/> to answer normally.
 /// </param>
-internal sealed record FakeReply(HttpStatusCode Status, string Body, Exception? Failure = null);
+/// <param name="AnsweredFrom">
+/// The address the answer comes from after a followed redirect, or <see langword="null"/> for the address asked.
+/// </param>
+/// <param name="BodyFailure">
+/// The exception to raise while the body is read, as a cut connection does, or <see langword="null"/> for none.
+/// </param>
+internal sealed record FakeReply(
+    HttpStatusCode Status,
+    string Body,
+    Exception? Failure = null,
+    Uri? AnsweredFrom = null,
+    Exception? BodyFailure = null);

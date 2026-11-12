@@ -8,8 +8,8 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application.Exceptions;
 public sealed class TwoCheckoutApiExceptionTests
 {
     /// <summary>
-    /// The exception says whether a failure proves that nothing was done: only a client error or a refund that was
-    /// not registered does.
+    /// The exception says whether a failure proves that nothing was done: only a client error or a refund that was not
+    /// registered does; a conflict can mean the call is still in progress.
     /// </summary>
     /// <param name="kind">The name of the kind of failure.</param>
     /// <param name="status">The HTTP status, or zero for none.</param>
@@ -21,6 +21,7 @@ public sealed class TwoCheckoutApiExceptionTests
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 422, true)]
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 499, true)]
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 408, false)]
+    [InlineData(nameof(TwoCheckoutFailureKind.Refused), 409, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 429, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 500, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.Refused), 503, false)]
@@ -28,6 +29,7 @@ public sealed class TwoCheckoutApiExceptionTests
     [InlineData(nameof(TwoCheckoutFailureKind.Transport), 0, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.UnreadableAnswer), 0, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.IncompleteOrderList), 0, false)]
+    [InlineData(nameof(TwoCheckoutFailureKind.UnexpectedAddress), 0, false)]
     [InlineData(nameof(TwoCheckoutFailureKind.RefundNotDone), 0, true)]
     public void IsDefiniteRefusal_OnlyAProofThatNothingWasDone(string kind, int status, bool expected)
     {
@@ -61,6 +63,7 @@ public sealed class TwoCheckoutApiExceptionTests
     [InlineData(nameof(TwoCheckoutFailureKind.UnreadableAnswer), "unreadable answer")]
     [InlineData(nameof(TwoCheckoutFailureKind.IncompleteOrderList), "the list of orders is incomplete")]
     [InlineData(nameof(TwoCheckoutFailureKind.RefundNotDone), "the refund was not registered")]
+    [InlineData(nameof(TwoCheckoutFailureKind.UnexpectedAddress), "the answer came from another address")]
     public void Message_OtherKinds_GiveTheirReason(string kind, string reason)
     {
         // The enum is internal and a public theory cannot take it as a parameter, so its name is parsed back here.
@@ -69,5 +72,13 @@ public sealed class TwoCheckoutApiExceptionTests
         var ex = new TwoCheckoutApiException(TwoCheckoutOperations.RefundOrder, failure);
 
         Assert.Equal($"2Checkout refund order failed: {reason}.", ex.Message);
+    }
+
+    /// <summary>A kind that is not defined is refused, so a new kind can never get a made-up reason.</summary>
+    [Fact]
+    public void Constructor_UndefinedKind_Throws()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new TwoCheckoutApiException(TwoCheckoutOperations.RefundOrder, (TwoCheckoutFailureKind)99));
     }
 }

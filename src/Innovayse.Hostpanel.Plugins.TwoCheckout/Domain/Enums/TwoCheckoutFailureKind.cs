@@ -13,8 +13,7 @@ internal enum TwoCheckoutFailureKind
     Refused = 2,
 
     /// <summary>
-    /// 2Checkout answered with success, but the answer is not the JSON the call promises, or is larger than
-    /// the plugin reads.
+    /// 2Checkout answered with success, but the answer is not the JSON the call promises, or is too large to read.
     /// </summary>
     UnreadableAnswer = 3,
 
@@ -27,4 +26,10 @@ internal enum TwoCheckoutFailureKind
     /// 2Checkout answered the refund call with success, but said the refund was not registered, so no money goes back.
     /// </summary>
     RefundNotDone = 5,
+
+    /// <summary>
+    /// The answer came from another address than the 2Checkout API, because a redirect was followed. Nothing from it is
+    /// read, and whether the call was carried out is not known.
+    /// </summary>
+    UnexpectedAddress = 6,
 }

@@ -23,8 +23,8 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
 {
     /// <summary>
-    /// The most bytes of one answer this client reads, 4 MiB. A page of 100 orders is far below it; a larger answer
-    /// is not read at all.
+    /// The most bytes of one answer this client reads, 4 MiB. A page of 100 orders is far below it; a larger answer is
+    /// not read at all.
     /// </summary>
     public const int MaxResponseBytes = 4 * 1024 * 1024;
 
@@ -45,6 +45,9 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
 
     /// <summary>The longest one call to 2Checkout may take before it counts as a transport failure.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The address of the 2Checkout API, which every answer must come from.</summary>
+    private static readonly Uri ApiAddress = new(TwoCheckoutEndpoints.BaseAddress);
 
     /// <summary>
     /// How the JSON answers of 2Checkout are read: names are given on the wire records, and a number sent as text is
@@ -115,8 +118,7 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
 
     /// <inheritdoc/>
     /// <exception cref="TwoCheckoutApiException">
-    /// 2Checkout refused the call, could not be reached, answered with something unreadable, or said the
-    /// refund was not registered.
+    /// 2Checkout refused the call, could not be reached, answered unreadably, or said the refund was not registered.
     /// </exception>
     public async Task RefundOrderAsync(
         string refNo,
@@ -213,6 +215,15 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token);
+
+            // The host's HTTP client follows redirects, and a followed redirect carries the authentication header along
+            // (and the body, for a 307 or 308), so an answer from any other address is refused unread.
+            if (!IsApiAddress(response.RequestMessage?.RequestUri))
+            {
+                _logger.LogWarning("2Checkout {Operation} was answered from another address", operation);
+                throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnexpectedAddress);
+            }
+
             var text = await ReadBodyAsync(response.Content, timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
@@ -228,14 +239,30 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             _logger.LogWarning("2Checkout {Operation} timed out", operation);
             throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport, innerException: ex);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
+            // A connection cut while the body is read raises an IOException, not an HttpRequestException.
             _logger.LogWarning(
                 "2Checkout {Operation} could not reach 2Checkout: {Reason}",
                 operation,
                 ex.GetType().Name);
             throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport, innerException: ex);
         }
+    }
+
+    /// <summary>
+    /// Tells whether an answer was given by the 2Checkout API itself: the same scheme, host and port.
+    /// </summary>
+    /// <param name="answeredFrom">
+    /// The address the answered request was finally sent to, or <see langword="null"/>.
+    /// </param>
+    /// <returns><see langword="true"/> when the address is the API address.</returns>
+    private static bool IsApiAddress(Uri? answeredFrom)
+    {
+        return answeredFrom is not null
+            && answeredFrom.Scheme == ApiAddress.Scheme
+            && string.Equals(answeredFrom.Host, ApiAddress.Host, StringComparison.OrdinalIgnoreCase)
+            && answeredFrom.Port == ApiAddress.Port;
     }
 
     /// <summary>Builds the value of the authentication header for a call made now.</summary>

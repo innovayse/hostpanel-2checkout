@@ -1,8 +1,7 @@
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support.Enums;
 
 /// <summary>
-/// What is wrong with a complete order that must not be trusted as a payment. Public, because a theory takes
-/// it as an argument.
+/// What is wrong with a complete order that must not be trusted as a payment. Public, for use as a theory argument.
 /// </summary>
 public enum UnusableOrderScenario
 {
