@@ -185,7 +185,6 @@ public sealed class TwoCheckoutRefundTests
         Assert.Equal(0, harness.Handler.Count(HttpMethod.Post, RefundPath));
         Assert.Empty(harness.Store.Values);
     }
-    }
 
     /// <summary>
     /// When another call writes the first record of the refund id between the read and the start, this call finds
