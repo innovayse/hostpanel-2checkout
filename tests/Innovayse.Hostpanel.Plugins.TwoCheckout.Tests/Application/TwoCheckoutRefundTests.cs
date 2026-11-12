@@ -157,16 +157,34 @@ public sealed class TwoCheckoutRefundTests
     }
 
     /// <summary>
-    /// The finished record of a refund expires after the retention, so the journal does not grow into the host's quota.
+    /// The done record of a refund never expires, because it is what stops a repeat of the refund id from refunding
+    /// again.
     /// </summary>
     [Fact]
-    public async Task Refund_DoneRecord_ExpiresAfterTheRetention()
+    public async Task Refund_DoneRecord_NeverExpires()
     {
         var harness = Paid();
 
         await RefundAsync(harness);
 
-        Assert.Equal(TwoCheckoutRefundRecords.Retention, harness.Store.TimesToLive[StoreKey]);
+        Assert.Null(harness.Store.TimesToLive[StoreKey]);
+    }
+
+    /// <summary>
+    /// A store that is full refuses the started record, and then nothing is sent: the refund fails closed.
+    /// </summary>
+    [Fact]
+    public async Task Refund_StoreIsFull_SendsNothing()
+    {
+        var harness = Paid();
+        harness.Store.IsFull = true;
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Contains("plugin store is full", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(0, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Empty(harness.Store.Values);
+    }
     }
 
     /// <summary>
@@ -579,7 +597,7 @@ public sealed class TwoCheckoutRefundTests
         Assert.Equal("REFUND_REFUSED", ex.ErrorCode);
         Assert.DoesNotContain("leaky-message", ex.Message, StringComparison.Ordinal);
         Assert.Equal(TwoCheckoutRefundJournal.Refused(525, 1), harness.Store.Values[StoreKey]);
-        Assert.Equal(TwoCheckoutRefundRecords.Retention, harness.Store.TimesToLive[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundRecords.RefusedRetention, harness.Store.TimesToLive[StoreKey]);
 
         var reference = await RefundAsync(harness);
 

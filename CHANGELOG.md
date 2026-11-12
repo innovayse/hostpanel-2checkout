@@ -15,9 +15,9 @@ All notable changes to this plugin are documented here. The format follows
   plugin's own failure kinds in one place. The tests drop those of the removed helpers and add
   `PluginHttpContract.AssertRedirectIsNotFollowedAsync`.
 - The refund journal uses `IPluginStoreAdvanced` when the host has it: the first record of a refund id is written with
-  `SetIfAbsentAsync`, so two refunds with one id cannot both start, and a done or refused record gets a time to live of
-  30 days, so the journal does not grow into the quota. A started record never expires. A host without that capability
-  keeps the plain writes. A refund id repeated more than 30 days after it finished is no longer recognised.
+  `SetIfAbsentAsync`, so two refunds with one id cannot both start, and a refused record gets a time to live of 30 days.
+  A started and a done record never expire, so a repeated refund id is always recognised. A full store refuses the
+  started record and no refund is sent. A host without that capability keeps the plain writes.
 - A failed call no longer carries the exception that caused it, because the text of a transport exception can name the
   upstream host and port. The log keeps only the name of the fault, and the failure shows the operation, the
   reason, the HTTP status and the error code only.

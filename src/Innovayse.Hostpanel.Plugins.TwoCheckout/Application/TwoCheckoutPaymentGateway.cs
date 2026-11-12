@@ -209,8 +209,8 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
-    /// released, the record kept for it is unreadable, another call has just started it, the payment has no single
-    /// complete order that checks out, or a setting is missing or not understood.
+    /// released, the record kept for it is unreadable, another call has just started it, the store is full, the payment
+    /// has no single complete order that checks out, or a setting is missing or not understood.
     /// </exception>
     /// <exception cref="TwoCheckoutApiException">
     /// 2Checkout refused the refund or could not be reached, or did not register the refund.
@@ -299,8 +299,8 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is not above zero.</exception>
     /// <exception cref="InvalidOperationException">
     /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
-    /// released, the record kept for it is unreadable, another call has just started it, the payment has no single
-    /// complete order that checks out, or a setting is missing or not understood.
+    /// released, the record kept for it is unreadable, another call has just started it, the store is full, the payment
+    /// has no single complete order that checks out, or a setting is missing or not understood.
     /// </exception>
     /// <exception cref="TwoCheckoutApiException">
     /// 2Checkout refused the refund or could not be reached, or did not register the refund.
@@ -374,7 +374,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         }
 
         var reference = TwoCheckoutRefundJournal.ReferenceFor(paid.RefNo, refundId);
-        await _records.FinishAsync(key, TwoCheckoutRefundJournal.Done(amountMinor, attempt, reference), ct);
+        await _records.DoneAsync(key, TwoCheckoutRefundJournal.Done(amountMinor, attempt, reference), ct);
         return reference;
     }
 
@@ -397,7 +397,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     {
         try
         {
-            await _records.FinishAsync(key, TwoCheckoutRefundJournal.Refused(amountMinor, attempt), ct);
+            await _records.RefuseAsync(key, TwoCheckoutRefundJournal.Refused(amountMinor, attempt), ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

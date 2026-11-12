@@ -21,6 +21,9 @@ internal sealed class FakePluginStore : IPluginStoreAdvanced
     /// <summary>How many writes were attempted so far.</summary>
     private int _writes;
 
+    /// <summary>Gets or sets whether the host refuses a new key because its quota is used up.</summary>
+    public bool IsFull { get; set; }
+
     /// <summary>Gets the values kept, by key.</summary>
     public Dictionary<string, string> Values { get; } = new();
 
@@ -120,6 +123,11 @@ internal sealed class FakePluginStore : IPluginStoreAdvanced
         {
             _beforeFailure?.Invoke();
             throw _writeFailure;
+        }
+
+        if (IsFull && !Values.ContainsKey(key))
+        {
+            throw new PluginStoreQuotaException();
         }
 
         Values[key] = value;

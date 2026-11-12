@@ -112,8 +112,8 @@ its own kind that proves nothing. A redirect that was already followed cannot be
 does not stop the request.
 
 On a host whose store has the advanced capabilities (`IPluginStoreAdvanced`), the first record of a refund id is written only if none
-exists, so of two calls at the same moment only one starts and the other sends nothing. A done or refused record gets a time to live of
-30 days, the longest the host allows, so the journal does not grow into the host's key quota; a started record never expires. On a plain
+exists, so of two calls at the same moment only one starts and the other sends nothing. A refused record gets a time to live of
+30 days, the longest the host allows, so refused attempts do not pile up in the host's key quota; a started and a done record never expire. A full store refuses the started record and the refund is not sent. On a plain
 store two calls for one refund id at the same moment could both find no record, and the plugin relies on the host's claim lease, which
 lets one attempt of a refund id run at a time. That is an assumption about the host, not something the plugin enforces.
 
@@ -241,7 +241,7 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 - `Pagination.Count` of a search answer is the total number of matching orders across all pages, and the `Limit` parameter is honoured
   up to 100 orders per page. The plugin raises a full page with no total and a total larger than the list it holds.
 - On a host without the advanced store capabilities, the host serialises the attempts of one refund id with its claim lease, because the plain plugin store cannot compare and set.
-- The plugin-wide store is available to the plugin from the host. A done or refused refund record expires after 30 days where the host supports a time to live, so a refund id must not be repeated later than that; a started record never expires.
+- The plugin-wide store is available to the plugin from the host. A refused refund record expires after 30 days where the host supports a time to live; a started and a done record never expire.
 - Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
 
 ## Brand assets
