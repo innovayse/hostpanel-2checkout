@@ -65,7 +65,7 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     /// <summary>The merchant code and the secret key.</summary>
     private readonly TwoCheckoutClientOptions _options;
 
-    /// <summary>Gives the current time, which signs every call and bounds the search.</summary>
+    /// <summary>Gives the current time, which signs every call, bounds the search and times each call out.</summary>
     private readonly TimeProvider _time;
 
     /// <summary>Structured logger; the key and bodies are never logged.</summary>
@@ -151,13 +151,19 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             return JsonSerializer.Deserialize<T>(text, JsonOptions)
                 ?? throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer, innerException: ex);
+            // The parser's exception is not kept: its text can echo part of the answer, which is never repeated.
+            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer);
         }
     }
 
-    /// <summary>Reads the body of an answer, never more than <see cref="MaxResponseBytes"/> bytes of it.</summary>
+    /// <summary>
+    /// Reads the body of an answer, never more than <see cref="MaxResponseBytes"/> bytes of it. The answer arrives with
+    /// its headers read only (see <see cref="SendAsync"/>), so the body is still on the wire when this starts: a body
+    /// that announces more than the cap is refused without a byte of it being read, and one that announces nothing, or
+    /// less, is read in steps and abandoned as soon as it passes the cap.
+    /// </summary>
     /// <param name="content">The content of the response.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>
@@ -165,6 +171,12 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     /// </returns>
     private static async Task<string?> ReadBodyAsync(HttpContent content, CancellationToken ct)
     {
+        // The announced length is only the server's word, so the count of the bytes read below stays the real limit.
+        if (content.Headers.ContentLength > MaxResponseBytes)
+        {
+            return null;
+        }
+
         await using var stream = await content.ReadAsStreamAsync(ct);
         using var buffer = new MemoryStream();
         var chunk = new byte[ReadChunkBytes];
@@ -207,14 +219,15 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             request.Content = new StringContent(jsonBody, Encoding.UTF8, JsonMediaType);
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
+        // The deadline runs on the injected clock, so a test can end it without waiting.
+        using var deadline = new CancellationTokenSource(RequestTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
             using var response = await _http.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                timeout.Token);
+                linked.Token);
 
             // The host's HTTP client follows redirects, and a followed redirect carries the authentication header along
             // (and the body, for a 307 or 308), so an answer from any other address is refused unread.
@@ -224,7 +237,7 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
                 throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnexpectedAddress);
             }
 
-            var text = await ReadBodyAsync(response.Content, timeout.Token);
+            var text = await ReadBodyAsync(response.Content, linked.Token);
             if (!response.IsSuccessStatusCode)
             {
                 throw Failure(operation, response.StatusCode, text);
@@ -233,20 +246,21 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
             return text
                 ?? throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.UnreadableAnswer);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             // Only the timeout fired: the caller did not cancel.
             _logger.LogWarning("2Checkout {Operation} timed out", operation);
-            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport, innerException: ex);
+            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            // A connection cut while the body is read raises an IOException, not an HttpRequestException.
+            // A connection cut while the body is read raises an IOException, not an HttpRequestException. Only the type
+            // of the exception is kept, in the log and nowhere else: its text can name the upstream host and port.
             _logger.LogWarning(
                 "2Checkout {Operation} could not reach 2Checkout: {Reason}",
                 operation,
                 ex.GetType().Name);
-            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport, innerException: ex);
+            throw new TwoCheckoutApiException(operation, TwoCheckoutFailureKind.Transport);
         }
     }
 

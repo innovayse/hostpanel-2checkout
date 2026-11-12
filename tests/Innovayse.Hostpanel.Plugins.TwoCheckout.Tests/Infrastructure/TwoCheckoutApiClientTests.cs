@@ -6,6 +6,8 @@ using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Infrastructure;
 
@@ -19,9 +21,44 @@ public sealed class TwoCheckoutApiClientTests
         "code=\"TESTMERCH\" date=\"2026-11-12 10:20:30\" "
         + "hash=\"d72273c37d3808c97f5632e51a5e90e866b68b6d4c6b5b8219521a5836720f24\" algo=\"sha256\"";
 
+    /// <summary>
+    /// What the transport exceptions of these tests say about the upstream: no failure and no log line may repeat it.
+    /// </summary>
+    private const string UpstreamDetail = "upstream.example.test:8443";
+
+    /// <summary>
+    /// The start of the warning written when 2Checkout cannot be reached, up to the type of the exception.
+    /// </summary>
+    private const string UnreachableWarning = "2Checkout find orders could not reach 2Checkout: ";
+
     /// <summary>The US dollar.</summary>
     private static readonly TwoCheckoutCurrency Dollars = TwoCheckoutCurrencies.FromAlpha("USD")
         ?? throw new InvalidOperationException("USD is missing.");
+
+    /// <summary>
+    /// The longest real wait a test gives a call that the fake clock should already have ended, so a client that waits
+    /// on the real clock fails the test instead of passing slowly.
+    /// </summary>
+    private static readonly TimeSpan RealTimeGuard = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Builds a client over any handler, with the clock and the logger a test wants to control and watch.
+    /// </summary>
+    /// <param name="handler">The fake 2Checkout.</param>
+    /// <param name="time">The clock of the client.</param>
+    /// <param name="logger">The logger of the client, which keeps every entry.</param>
+    /// <returns>The client.</returns>
+    private static TwoCheckoutApiClient ClientOver(
+        HttpMessageHandler handler,
+        TimeProvider time,
+        CapturingLogger<TwoCheckoutApiClient> logger)
+    {
+        return new TwoCheckoutApiClient(
+            new HttpClient(handler),
+            new TwoCheckoutClientOptions(GatewayHarness.MerchantCode, GatewayHarness.SecretKey),
+            time,
+            logger);
+    }
 
     /// <summary>Builds a client over a fake handler.</summary>
     /// <param name="handler">The fake 2Checkout.</param>
@@ -29,11 +66,37 @@ public sealed class TwoCheckoutApiClientTests
     /// <returns>The client.</returns>
     private static TwoCheckoutApiClient Client(FakeHttpMessageHandler handler, DateTimeOffset? now = null)
     {
-        return new TwoCheckoutApiClient(
-            new HttpClient(handler),
-            new TwoCheckoutClientOptions(GatewayHarness.MerchantCode, GatewayHarness.SecretKey),
+        return ClientOver(
+            handler,
             new FixedTimeProvider(now ?? GatewayHarness.Now),
             new CapturingLogger<TwoCheckoutApiClient>());
+    }
+
+    /// <summary>Searches the orders of the sample reference in test mode, without cancelling.</summary>
+    /// <param name="client">The client.</param>
+    /// <returns>The task of the search.</returns>
+    private static Task<IReadOnlyList<TwoCheckoutOrder>> SearchAsync(TwoCheckoutApiClient client)
+    {
+        return client.FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Checks that a transport failure carries no cause and nothing of the upstream in its text, and that the one
+    /// warning the client wrote names no part of the upstream.
+    /// </summary>
+    /// <param name="ex">The failure the client raised.</param>
+    /// <param name="logger">The logger the client wrote to.</param>
+    private static void AssertTransportFailureRevealsNothing(
+        TwoCheckoutApiException ex,
+        CapturingLogger<TwoCheckoutApiClient> logger)
+    {
+        Assert.Equal(TwoCheckoutFailureKind.Transport, ex.Kind);
+        Assert.Null(ex.InnerException);
+        Assert.Equal("2Checkout find orders failed: no usable response.", ex.Message);
+        Assert.DoesNotContain(UpstreamDetail, ex.ToString(), StringComparison.Ordinal);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.DoesNotContain(UpstreamDetail, entry.Message, StringComparison.Ordinal);
     }
 
     /// <summary>The search maps every member of an order the plugin reads.</summary>
@@ -169,19 +232,168 @@ public sealed class TwoCheckoutApiClientTests
         Assert.Equal(TwoCheckoutFailureKind.UnexpectedAddress, ex.Kind);
     }
 
-    /// <summary>A connection cut while the body is read is typed as a transport failure.</summary>
+    /// <summary>
+    /// A connection cut while the body is read is typed as a transport failure that keeps neither the cause nor the
+    /// text of the cut in the failure or in the log.
+    /// </summary>
     [Fact]
-    public async Task FindOrders_ConnectionCutWhileReading_IsATransportFailure()
+    public async Task FindOrders_ConnectionCutWhileReading_IsATransportFailureWithoutTheCause()
     {
         var handler = new FakeHttpMessageHandler();
-        handler.FailWhileReading(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, new IOException("connection reset"));
+        var cut = new IOException($"Unable to read data from the transport connection: {UpstreamDetail} reset.");
+        handler.FailWhileReading(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, cut);
+        var logger = new CapturingLogger<TwoCheckoutApiClient>();
 
         var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
-            () => Client(handler)
-                .FindOrdersAsync(TwoCheckoutSamples.Reference, TwoCheckoutMode.Test, CancellationToken.None));
+            () => SearchAsync(ClientOver(handler, new FixedTimeProvider(GatewayHarness.Now), logger)));
+
+        AssertTransportFailureRevealsNothing(ex, logger);
+        Assert.StartsWith(UnreachableWarning, Assert.Single(logger.Entries).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A connection that cannot be opened is typed as a transport failure. Neither the exception nor the one it wraps
+    /// is kept: the failure and the log name no host and no port, and the log names only the type of the exception.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_UnreachableHost_IsATransportFailureThatNamesNoHost()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var refused = new HttpRequestException(
+            $"No connection could be made because the target machine actively refused it ({UpstreamDetail}).",
+            new IOException($"Socket error while connecting to {UpstreamDetail}."));
+        handler.Fail(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, refused);
+        var logger = new CapturingLogger<TwoCheckoutApiClient>();
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(
+            () => SearchAsync(ClientOver(handler, new FixedTimeProvider(GatewayHarness.Now), logger)));
+
+        AssertTransportFailureRevealsNothing(ex, logger);
+        Assert.Equal(UnreachableWarning + nameof(HttpRequestException), Assert.Single(logger.Entries).Message);
+    }
+
+    /// <summary>
+    /// A call that nobody answers within 30 seconds on the clock of the client is a transport failure with no cause,
+    /// and the limit is measured on that clock, not on the real one.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_NobodyAnswers_TimesOutAfterThirtySecondsOnTheClientClock()
+    {
+        var time = new FakeTimeProvider(GatewayHarness.Now);
+        var logger = new CapturingLogger<TwoCheckoutApiClient>();
+        var call = SearchAsync(ClientOver(new HangingHttpMessageHandler(), time, logger));
+
+        time.Advance(TimeSpan.FromSeconds(29));
+        Assert.False(call.IsCompleted);
+        time.Advance(TimeSpan.FromSeconds(2));
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => call.WaitAsync(RealTimeGuard));
 
         Assert.Equal(TwoCheckoutFailureKind.Transport, ex.Kind);
-        Assert.DoesNotContain("connection reset", ex.Message, StringComparison.Ordinal);
+        Assert.Null(ex.InnerException);
+        Assert.Equal("2Checkout find orders failed: no usable response.", ex.Message);
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal("2Checkout find orders timed out", entry.Message);
+    }
+
+    /// <summary>
+    /// An answer that is not JSON is raised as unreadable without the exception of the parser, whose text can echo part
+    /// of the answer.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_AnswerThatIsNotJson_IsUnreadableWithoutTheParserException()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, "not json");
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => SearchAsync(Client(handler)));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
+        Assert.Null(ex.InnerException);
+        Assert.DoesNotContain("JsonException", ex.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("invalid start of a value", ex.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An answer that announces more than the cap in its length header is refused as unreadable before its body is
+    /// read: the body here is a complete list, which would be accepted if the announcement were ignored.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_AnnouncedLengthOverTheCap_IsRefusedBeforeTheBodyIsRead()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var answer = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        var announced = TwoCheckoutApiClient.MaxResponseBytes + 1L;
+        handler.ReplyAnnouncing(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, announced, answer);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => SearchAsync(Client(handler)));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
+    }
+
+    /// <summary>
+    /// A failure answer that announces more than the cap is raised with its status alone: its body, which holds an
+    /// error code here, is not read.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_FailureAnnouncingMoreThanTheCap_IsRaisedWithTheStatusOnly()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var error = TwoCheckoutSamples.Error("INVALID_CUSTOMER", "message");
+        var announced = TwoCheckoutApiClient.MaxResponseBytes + 1L;
+        var status = HttpStatusCode.BadGateway;
+        handler.ReplyAnnouncing(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, status, announced, error);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => SearchAsync(Client(handler)));
+
+        Assert.Equal(TwoCheckoutFailureKind.Refused, ex.Kind);
+        Assert.Equal(status, ex.HttpStatus);
+        Assert.Null(ex.ErrorCode);
+    }
+
+    /// <summary>An answer that announces exactly the cap is read: only more than the cap is refused.</summary>
+    [Fact]
+    public async Task FindOrders_AnnouncedLengthEqualToTheCap_IsRead()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var answer = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        var announced = (long)TwoCheckoutApiClient.MaxResponseBytes;
+        handler.ReplyAnnouncing(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, announced, answer);
+
+        var orders = await SearchAsync(Client(handler));
+
+        Assert.Single(orders);
+    }
+
+    /// <summary>
+    /// A body that announces no length is counted as it arrives and abandoned once it passes the cap, so a server that
+    /// leaves the length out cannot make the client read without limit.
+    /// </summary>
+    [Fact]
+    public async Task FindOrders_UnannouncedBodyOverTheCap_IsAbandonedAsUnreadable()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var body = new string('x', TwoCheckoutApiClient.MaxResponseBytes + 1);
+        handler.ReplyUnannounced(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, body);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => SearchAsync(Client(handler)));
+
+        Assert.Equal(TwoCheckoutFailureKind.UnreadableAnswer, ex.Kind);
+    }
+
+    /// <summary>A failure body that announces no length and passes the cap is raised with its status alone.</summary>
+    [Fact]
+    public async Task FindOrders_UnannouncedFailureBodyOverTheCap_IsRaisedWithTheStatusOnly()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var body = new string('x', TwoCheckoutApiClient.MaxResponseBytes + 1);
+        handler.ReplyUnannounced(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.BadGateway, body);
+
+        var ex = await Assert.ThrowsAsync<TwoCheckoutApiException>(() => SearchAsync(Client(handler)));
+
+        Assert.Equal(TwoCheckoutFailureKind.Refused, ex.Kind);
+        Assert.Equal(HttpStatusCode.BadGateway, ex.HttpStatus);
+        Assert.Null(ex.ErrorCode);
     }
 
     /// <summary>The client options describe themselves without the key.</summary>

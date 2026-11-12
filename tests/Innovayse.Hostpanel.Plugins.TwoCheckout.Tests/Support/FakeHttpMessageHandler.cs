@@ -58,6 +58,35 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         Enqueue(method, path, new FakeReply(HttpStatusCode.OK, string.Empty, BodyFailure: failure));
     }
 
+    /// <summary>
+    /// Sets up a route whose answer announces a length in its <c>Content-Length</c> header that its body does not have,
+    /// so a reader that trusts the header can be told from one that counts the bytes.
+    /// </summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="status">The status of the answer.</param>
+    /// <param name="announcedLength">The length the answer announces, in bytes.</param>
+    /// <param name="body">The body to answer.</param>
+    public void ReplyAnnouncing(
+        HttpMethod method,
+        string path,
+        HttpStatusCode status,
+        long announcedLength,
+        string body)
+    {
+        Enqueue(method, path, new FakeReply(status, body, AnnouncedLength: announcedLength));
+    }
+
+    /// <summary>Sets up a route whose answer announces no length, as a chunked answer does.</summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="status">The status of the answer.</param>
+    /// <param name="body">The body to answer.</param>
+    public void ReplyUnannounced(HttpMethod method, string path, HttpStatusCode status, string body)
+    {
+        Enqueue(method, path, new FakeReply(status, body, Unannounced: true));
+    }
+
     /// <summary>Counts the requests received on a route.</summary>
     /// <param name="method">The HTTP method of the route.</param>
     /// <param name="path">The absolute path of the route.</param>
@@ -100,10 +129,35 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         return new HttpResponseMessage(reply.Status)
         {
             RequestMessage = new HttpRequestMessage(request.Method, reply.AnsweredFrom ?? uri),
-            Content = reply.BodyFailure is null
-                ? new StringContent(reply.Body, Encoding.UTF8, "application/json")
-                : new FailingContent(reply.BodyFailure),
+            Content = ContentOf(reply),
         };
+    }
+
+    /// <summary>Builds the body of a reply, with the length it announces.</summary>
+    /// <param name="reply">The reply.</param>
+    /// <returns>The body.</returns>
+    private static HttpContent ContentOf(FakeReply reply)
+    {
+        HttpContent content;
+        if (reply.BodyFailure is not null)
+        {
+            content = new FailingContent(reply.BodyFailure);
+        }
+        else if (reply.Unannounced)
+        {
+            content = new UnannouncedContent(reply.Body);
+        }
+        else
+        {
+            content = new StringContent(reply.Body, Encoding.UTF8, "application/json");
+        }
+
+        if (reply.AnnouncedLength is { } announced)
+        {
+            content.Headers.ContentLength = announced;
+        }
+
+        return content;
     }
 
     /// <summary>Adds a reply to the queue of a route.</summary>
