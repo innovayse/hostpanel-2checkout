@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Configuration;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Exceptions;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
