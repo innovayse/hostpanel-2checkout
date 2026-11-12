@@ -1,3 +1,4 @@
+using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Configuration;
 using Microsoft.Extensions.Configuration;
@@ -23,7 +24,8 @@ internal sealed class GatewayHarness
 
     /// <summary>Initializes the harness.</summary>
     /// <param name="overrides">Settings to replace; a <see langword="null"/> value removes the setting.</param>
-    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null)
+    /// <param name="plainStore">Whether the gateway gets a store without the advanced capabilities.</param>
+    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null, bool plainStore = false)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -40,7 +42,8 @@ internal sealed class GatewayHarness
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var clock = new FixedTimeProvider(Now);
-        Gateway = new TwoCheckoutPaymentGateway(configuration, Logger, new HttpClient(Handler), Store, clock);
+        IPluginStore hostStore = plainStore ? new PlainPluginStore(Store) : Store;
+        Gateway = new TwoCheckoutPaymentGateway(configuration, Logger, new HttpClient(Handler), hostStore, clock);
     }
 
     /// <summary>Gets the fake 2Checkout the gateway talks to.</summary>

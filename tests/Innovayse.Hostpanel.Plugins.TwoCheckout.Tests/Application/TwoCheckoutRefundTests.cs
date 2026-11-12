@@ -157,6 +157,59 @@ public sealed class TwoCheckoutRefundTests
     }
 
     /// <summary>
+    /// The finished record of a refund expires after the retention, so the journal does not grow into the host's quota.
+    /// </summary>
+    [Fact]
+    public async Task Refund_DoneRecord_ExpiresAfterTheRetention()
+    {
+        var harness = Paid();
+
+        await RefundAsync(harness);
+
+        Assert.Equal(TwoCheckoutRefundRecords.Retention, harness.Store.TimesToLive[StoreKey]);
+    }
+
+    /// <summary>
+    /// When another call writes the first record of the refund id between the read and the start, this call finds
+    /// the record taken, sends nothing and leaves the other call's record alone.
+    /// </summary>
+    [Fact]
+    public async Task Refund_AnotherCallStartedTheSameRefundId_SendsNothing()
+    {
+        var harness = Paid();
+        harness.Store.BeforeConditionalWrite = () =>
+            harness.Store.Values[StoreKey] = TwoCheckoutRefundJournal.Started(525, 1);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => RefundAsync(harness));
+
+        Assert.Contains("another call has just started this refund id", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(0, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
+    }
+
+    /// <summary>
+    /// A host whose store has only the plain capabilities still records the refund and answers a repeat from the
+    /// record, without a time to live.
+    /// </summary>
+    [Fact]
+    public async Task Refund_APlainStore_RecordsTheRefundAndAnswersARepeat()
+    {
+        var harness = new GatewayHarness(plainStore: true);
+        var orders = TwoCheckoutSamples.List(TwoCheckoutSamples.Order());
+        harness.Handler.Reply(HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, orders);
+        harness.Handler.Reply(HttpMethod.Post, RefundPath, HttpStatusCode.OK, "true");
+
+        var first = await RefundAsync(harness);
+        var second = await RefundAsync(harness);
+
+        Assert.Equal(RefundReference, first);
+        Assert.Equal(first, second);
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RefundPath));
+        Assert.Equal(TwoCheckoutRefundJournal.Done(525, 1, RefundReference), harness.Store.Values[StoreKey]);
+        Assert.Null(harness.Store.TimesToLive[StoreKey]);
+    }
+
+    /// <summary>
     /// The record is already written as started when the refund call is made, so a lost answer leaves a trace.
     /// </summary>
     [Fact]
@@ -170,6 +223,7 @@ public sealed class TwoCheckoutRefundTests
         await Assert.ThrowsAsync<TwoCheckoutApiException>(() => RefundAsync(harness));
 
         Assert.Equal(TwoCheckoutRefundJournal.Started(525, 1), harness.Store.Values[StoreKey]);
+        Assert.Null(harness.Store.TimesToLive[StoreKey]);
     }
 
     /// <summary>
@@ -525,6 +579,7 @@ public sealed class TwoCheckoutRefundTests
         Assert.Equal("REFUND_REFUSED", ex.ErrorCode);
         Assert.DoesNotContain("leaky-message", ex.Message, StringComparison.Ordinal);
         Assert.Equal(TwoCheckoutRefundJournal.Refused(525, 1), harness.Store.Values[StoreKey]);
+        Assert.Equal(TwoCheckoutRefundRecords.Retention, harness.Store.TimesToLive[StoreKey]);
 
         var reference = await RefundAsync(harness);
 
