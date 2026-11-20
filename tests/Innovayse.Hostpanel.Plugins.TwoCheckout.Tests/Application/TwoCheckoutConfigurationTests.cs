@@ -27,11 +27,19 @@ public sealed class TwoCheckoutConfigurationTests
         await harness.Gateway.CreatePaymentAsync(TwoCheckoutSamples.Instruction(), CancellationToken.None);
     }
 
-    /// <summary>The currency defaults to US dollars until an administrator picks another.</summary>
-    [Fact]
-    public void CurrencyCode_NotConfigured_IsUsDollars()
+    /// <summary>An empty currency is refused like a wrong one: there is no silent default currency.</summary>
+    /// <param name="setting">The setting as saved.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CurrencyCode_NotConfigured_Throws(string? setting)
     {
-        Assert.Equal("840", With(TwoCheckoutConfigKeys.Currency, null).Gateway.CurrencyCode);
+        var gateway = With(TwoCheckoutConfigKeys.Currency, setting).Gateway;
+
+        var ex = Assert.Throws<InvalidOperationException>(() => gateway.CurrencyCode);
+
+        Assert.Contains(TwoCheckoutConfigKeys.Currency, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>The currency setting is read in any case and without the spaces a pasted value carries.</summary>
@@ -67,15 +75,12 @@ public sealed class TwoCheckoutConfigurationTests
         Assert.False(plugin.AcceptsCurrency("840"));
     }
 
-    /// <summary>An empty mode means test, so a half-configured plugin moves no real money.</summary>
+    /// <summary>The test mode places test orders, in any case and without the spaces a pasted value carries.</summary>
     /// <param name="mode">The mode as saved.</param>
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
     [InlineData("test")]
     [InlineData(" TEST ")]
-    public async Task Mode_EmptyOrTest_PlacesTestOrders(string? mode)
+    public async Task Mode_Test_PlacesTestOrders(string mode)
     {
         var harness = With(TwoCheckoutConfigKeys.Mode, mode);
 
@@ -84,6 +89,22 @@ public sealed class TwoCheckoutConfigurationTests
             CancellationToken.None);
 
         Assert.Contains("&test=1&", session.RedirectUrl, StringComparison.Ordinal);
+    }
+
+    /// <summary>An empty mode is refused like a wrong one, so a half-configured plugin never guesses.</summary>
+    /// <param name="mode">The mode as saved.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Mode_Empty_Throws(string? mode)
+    {
+        var harness = With(TwoCheckoutConfigKeys.Mode, mode);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => StartPaymentAsync(harness));
+
+        Assert.Contains(TwoCheckoutConfigKeys.Mode, ex.Message, StringComparison.Ordinal);
     }
 
     /// <summary>The live mode places real orders: the link carries no test flag.</summary>

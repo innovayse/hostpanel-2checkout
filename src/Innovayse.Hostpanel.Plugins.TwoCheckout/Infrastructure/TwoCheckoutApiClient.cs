@@ -121,6 +121,45 @@ internal sealed class TwoCheckoutApiClient : ITwoCheckoutApi
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// An answer 2Checkout gives for a reference number it does not know (HTTP 404) is no order, not a failure: the
+    /// caller decides what a missing order means.
+    /// </remarks>
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the call for any other reason, could not be reached, or answered with something unreadable.
+    /// </exception>
+    public async Task<TwoCheckoutOrder?> GetOrderAsync(string refNo, CancellationToken ct)
+    {
+        string text;
+        try
+        {
+            text = await SendAsync(
+                HttpMethod.Get, TwoCheckoutEndpoints.Order(refNo), TwoCheckoutOperations.GetOrder, null, ct);
+        }
+        catch (TwoCheckoutApiException ex)
+            when (ex is { Kind: TwoCheckoutFailureKind.Refused, HttpStatus: HttpStatusCode.NotFound })
+        {
+            return null;
+        }
+
+        return Read<TwoCheckoutOrderWire>(text, TwoCheckoutOperations.GetOrder).ToDomain();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="TwoCheckoutApiException">
+    /// 2Checkout refused the credentials, could not be reached, or answered with something that is not an order list.
+    /// </exception>
+    public async Task CheckCredentialsAsync(CancellationToken ct)
+    {
+        var text = await SendAsync(
+            HttpMethod.Get, TwoCheckoutEndpoints.CredentialsProbe, TwoCheckoutOperations.CheckCredentials, null, ct);
+        _ = Read<TwoCheckoutOrderListWire>(text, TwoCheckoutOperations.CheckCredentials).Items
+            ?? throw new TwoCheckoutApiException(
+                TwoCheckoutOperations.CheckCredentials,
+                TwoCheckoutFailureKind.UnreadableAnswer);
+    }
+
+    /// <inheritdoc/>
     /// <exception cref="TwoCheckoutApiException">
     /// 2Checkout refused the call, could not be reached, answered unreadably, or said the refund was not registered.
     /// </exception>

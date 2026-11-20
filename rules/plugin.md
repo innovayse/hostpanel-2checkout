@@ -28,14 +28,20 @@ tests/Innovayse.Hostpanel.Plugins.<Name>.Tests/   mirrors src/, plus Architectur
 Dependencies point inward only: Infrastructure may use Application and Domain, Application may
 use Domain, Domain uses nothing of ours. The entry point is the one Application class allowed
 to name Infrastructure, and only to construct the adapters it hands to its ports (the API client
-with its options), because the host creates the plugin and the plugin has to compose itself. Setting keys and the vendor failure type live in Application,
-so the entry point needs nothing else from Infrastructure. `Architecture/LayerDependencyTests`
+with its options), because the host creates the plugin and the plugin has to compose itself. Setting keys and the vendor failure type live in Application, so the entry point needs nothing else from
+Infrastructure. This differs from the sibling gateway plugins, which keep them in Infrastructure, on purpose: here the
+refund flow (`TwoCheckoutRefunds`) and the search for the order of a payment (`TwoCheckoutPaidOrders`) are Application
+services of their own, and the refund flow reads the setting key of the release entries and decides its record from the
+vendor failure (a definite refusal proves nothing was refunded). Only the entry point may name Infrastructure, so a
+service in Application cannot take either from there. The entry point reads the settings and delegates; it holds no
+refund orchestration. `Architecture/LayerDependencyTests`
 enforces this.
 
 ## The manifest (`plugin.json`)
 
 - `id` is the plugin id: lower case, digits and single hyphens, never changed after release.
-- `author` is `Innovayse`. `type` is `Payment`. `sdkVersion` matches the SDK the plugin builds against.
+- `author` is `Innovayse`. `type` is `Payment`. `sdkVersion` is the plugin contract level the host checks, `"1.0"`; it is not the version of the
+  `Hostpanel.Sdk` package the plugin builds against, which is pinned in `Directory.Packages.props`.
 - `entryPoint` is the full name of the gateway class,
   `Innovayse.Hostpanel.Plugins.<Name>.Application.<Name>PaymentGateway`, and must be updated if the class moves.
 - This plugin has no webhook: the host polls the status, which always reads the vendor's own state. A webhook is added only when it changes something the status call cannot read. It is a route under `api.callbacks` with the `endpoints` capability, received through `IPluginEndpoints` and answered with `PluginReply.Raw` as plain text. It has no permission and is not streaming; `PluginManifestTests` checks both.

@@ -24,6 +24,12 @@ internal static class TwoCheckoutBuyLinks
     /// <summary>The parameter that asks for a test order; not signed.</summary>
     private const string TestParameter = "test";
 
+    /// <summary>The parameter that pre-fills the payer's e-mail address; not signed.</summary>
+    private const string EmailParameter = "email";
+
+    /// <summary>The parameter that sets the language of the checkout; not signed.</summary>
+    private const string LanguageParameter = "language";
+
     /// <summary>The parameter that carries the signature.</summary>
     private const string SignatureParameter = "signature";
 
@@ -92,6 +98,18 @@ internal static class TwoCheckoutBuyLinks
         if (TwoCheckoutModes.IsTest(link.Mode))
         {
             all.Add(new KeyValuePair<string, string>(TestParameter, One));
+        }
+
+        // The e-mail and the language are conveniences for the payer, not part of what is charged, so 2Checkout does
+        // not ask for them in the signature and a payer who edits them changes nothing that matters.
+        if (TwoCheckoutPrefill.Email(link.PayerEmail) is { } email)
+        {
+            all.Add(new KeyValuePair<string, string>(EmailParameter, email));
+        }
+
+        if (TwoCheckoutPrefill.Language(link.Language) is { } language)
+        {
+            all.Add(new KeyValuePair<string, string>(LanguageParameter, language));
         }
 
         all.AddRange(signed);

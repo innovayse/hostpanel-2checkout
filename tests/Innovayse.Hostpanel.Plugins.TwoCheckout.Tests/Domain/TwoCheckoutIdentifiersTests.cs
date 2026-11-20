@@ -120,4 +120,30 @@ public sealed class TwoCheckoutIdentifiersTests
         Assert.True(TwoCheckoutIdentifiers.IsErrorCode(longest));
         Assert.False(TwoCheckoutIdentifiers.IsErrorCode(tooLong));
     }
+
+    /// <summary>A reference number of digits only is accepted, up to the longest length.</summary>
+    /// <param name="refNo">The reference number.</param>
+    [Theory]
+    [InlineData("1")]
+    [InlineData("999001")]
+    [InlineData("12345678901234567890")]
+    public void IsRefNo_Digits_IsTrue(string refNo)
+    {
+        Assert.True(TwoCheckoutIdentifiers.IsRefNo(refNo));
+    }
+
+    /// <summary>A text that is empty, too long or holds anything but digits is not a reference number.</summary>
+    /// <param name="refNo">The text.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("12 3")]
+    [InlineData("../refund")]
+    [InlineData("12a")]
+    [InlineData("-1")]
+    [InlineData("123456789012345678901")]
+    public void IsRefNo_AnythingElse_IsFalse(string? refNo)
+    {
+        Assert.False(TwoCheckoutIdentifiers.IsRefNo(refNo));
+    }
 }

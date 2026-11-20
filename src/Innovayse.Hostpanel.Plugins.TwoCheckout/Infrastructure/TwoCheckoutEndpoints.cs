@@ -30,6 +30,9 @@ internal static class TwoCheckoutEndpoints
     /// </summary>
     public const int OrdersPerPage = 100;
 
+    /// <summary>The path and query of the cheapest authenticated call: the first order of the account.</summary>
+    public const string CredentialsProbe = $"{Orders}?Limit=1";
+
     /// <summary>The format of the start date of the search.</summary>
     private const string SearchDateFormat = "yyyy-MM-dd";
 
@@ -57,6 +60,16 @@ internal static class TwoCheckoutEndpoints
         var reference = Uri.EscapeDataString(externalReference);
         var filters = $"ExternalRefNo={reference}&IncludeTestOrders={testOrders}&StartDate={start}";
         return $"{Orders}?{filters}&Limit={OrdersPerPage}";
+    }
+
+    /// <summary>Gets the path of one order.</summary>
+    /// <param name="refNo">
+    /// The 2Checkout reference number of the order; escaped so it can never change the path.
+    /// </param>
+    /// <returns>The path.</returns>
+    public static string Order(string refNo)
+    {
+        return $"{Orders}{Uri.EscapeDataString(refNo)}/";
     }
 
     /// <summary>Gets the path of the refund of one order.</summary>

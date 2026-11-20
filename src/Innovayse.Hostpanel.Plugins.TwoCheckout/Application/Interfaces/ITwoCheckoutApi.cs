@@ -23,6 +23,23 @@ internal interface ITwoCheckoutApi
         CancellationToken ct);
 
     /// <summary>
+    /// Reads one order by its reference number. Unlike the search it does not stop at the lookback of the search, so it
+    /// finds an order the plugin saw paid long ago.
+    /// </summary>
+    /// <param name="refNo">The 2Checkout reference number of the order.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The order, or <see langword="null"/> when 2Checkout does not know that reference number.</returns>
+    Task<TwoCheckoutOrder?> GetOrderAsync(string refNo, CancellationToken ct);
+
+    /// <summary>
+    /// Makes the cheapest authenticated call there is (the first order of the account) to learn whether the merchant
+    /// code and the secret key are accepted.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when 2Checkout accepted the credentials.</returns>
+    Task CheckCredentialsAsync(CancellationToken ct);
+
+    /// <summary>
     /// Refunds part or all of a completed order. 2Checkout answers with a bare confirmation and no refund id.
     /// </summary>
     /// <param name="refNo">The 2Checkout reference number of the order.</param>

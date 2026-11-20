@@ -4,6 +4,33 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0]
+
+### Added
+
+- Test Connection through `IPluginStatus`: the plugin asks 2Checkout for the first order of the account with the saved
+  merchant code and secret key, and reports healthy, degraded (the buy link secret word is not saved) or unavailable
+  (credentials refused, a setting missing, 2Checkout not reachable).
+- The buy link carries the payer's e-mail address (`email`) and the language of the host (`language`) when they are
+  usable. Neither is signed by 2Checkout, so the signature is unchanged.
+- The reference number of the order of a paid payment is kept in the plugin store when a status read first sees the
+  payment paid. When the search of the orders, which looks back 90 days, finds nothing, the order is read by that number
+  and judged by the same checks, so later reads no longer depend on the lookback.
+- Unit tests for the new calls, the buy link details, the kept order, the tax behaviour and the paths.
+
+### Changed
+
+- The refund flow moved out of the gateway into its own Application service, `TwoCheckoutRefunds`, and the search for the
+  order of a payment into `TwoCheckoutPaidOrders`; the gateway reads the settings and delegates. Refund behaviour is
+  unchanged.
+- An empty `currency` setting and an empty `mode` setting are refused like a wrong value. The silent fallbacks to US
+  dollars and to test mode are removed.
+- `rules/plugin.md` now says that `sdkVersion` is the plugin contract level (`1.0`), not the version of the SDK package,
+  and states why the setting keys and the vendor failure type stay in the Application layer here.
+- The README records the tax behaviour (the net amount is compared, tax on top is not reconciled), the known debt of the
+  refund journal and the refunds endpoint that could replace it, and what is not built and why: webhooks, more than one
+  currency, saved methods and the check of the return signature.
+
 ## [1.0.1]
 
 ### Changed
