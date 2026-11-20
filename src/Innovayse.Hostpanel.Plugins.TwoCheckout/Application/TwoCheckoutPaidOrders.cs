@@ -1,0 +1,127 @@
+using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Store;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Interfaces;
+using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
+using Microsoft.Extensions.Logging;
+
+namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
+
+/// <summary>
+/// Finds the order a payment stands on, for the status and for a refund alike: the search of 2Checkout's orders first,
+/// and, when the search finds no order at all, the order the plugin saw the payment paid under, read by its reference
+/// number. The second way is what reaches a payment older than the lookback of the search. Every order, however it was
+/// found, is judged by <see cref="TwoCheckoutOrderStatusMapper"/> under the same expectation.
+/// </summary>
+internal sealed class TwoCheckoutPaidOrders
+{
+    /// <summary>Keeps the reference number of the order of each paid payment.</summary>
+    private readonly TwoCheckoutOrderLedger _ledger;
+
+    /// <summary>Structured logger; payer data and bodies are never logged.</summary>
+    private readonly ILogger _logger;
+
+    /// <summary>Initializes a new instance of the <see cref="TwoCheckoutPaidOrders"/> class.</summary>
+    /// <param name="ledger">Keeps the reference number of the order of each paid payment.</param>
+    /// <param name="logger">Structured logger.</param>
+    public TwoCheckoutPaidOrders(TwoCheckoutOrderLedger ledger, ILogger logger)
+    {
+        _ledger = ledger;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// Reads the status of a payment. A payment found paid has the reference number of its order kept, so a later read
+    /// does not depend on how far back the search reaches.
+    /// </summary>
+    /// <param name="client">The client of 2Checkout.</param>
+    /// <param name="expectation">What an order must be to count as the payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The status for the host and what the orders meant.</returns>
+    /// <exception cref="Exceptions.TwoCheckoutApiException">
+    /// 2Checkout refused a call or could not be reached.
+    /// </exception>
+    public async Task<TwoCheckoutStatusReading> ReadAsync(
+        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, CancellationToken ct)
+    {
+        var orders = await SearchWithKeptOrderAsync(client, expectation, ct);
+        var reading = TwoCheckoutOrderStatusMapper.Map(orders, expectation);
+        if (reading is { Status: { State: GatewayPaymentState.Paid, TransactionId: { } refNo } })
+        {
+            await KeepAsync(expectation.ExternalReference, refNo, ct);
+        }
+
+        return reading;
+    }
+
+    /// <summary>
+    /// Finds the one complete order of a payment that checks out, which is the order a refund goes to.
+    /// </summary>
+    /// <param name="client">The client of 2Checkout.</param>
+    /// <param name="expectation">What an order must be to count as the payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The paid order, or <see langword="null"/> when the payment has none that checks out.</returns>
+    /// <exception cref="Exceptions.TwoCheckoutApiException">
+    /// 2Checkout refused a call or could not be reached.
+    /// </exception>
+    public async Task<TwoCheckoutPaidOrder?> FindAsync(
+        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, CancellationToken ct)
+    {
+        var orders = await SearchWithKeptOrderAsync(client, expectation, ct);
+        return TwoCheckoutOrderStatusMapper.FindPaidOrder(orders, expectation);
+    }
+
+    /// <summary>
+    /// Searches the orders of a payment. When the search finds none, the order kept for the payment is read by its
+    /// number, and only an order that carries that number and the payment's reference stands in for the search.
+    /// </summary>
+    /// <param name="client">The client of 2Checkout.</param>
+    /// <param name="expectation">What an order must be to count as the payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The orders of the payment; empty when there is none.</returns>
+    private async Task<IReadOnlyList<TwoCheckoutOrder>> SearchWithKeptOrderAsync(
+        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, CancellationToken ct)
+    {
+        var orders = await client.FindOrdersAsync(expectation.ExternalReference, expectation.Mode, ct);
+        if (orders.Count > 0 || await _ledger.FindAsync(expectation.ExternalReference, ct) is not { } refNo)
+        {
+            return orders;
+        }
+
+        var kept = await client.GetOrderAsync(refNo, ct);
+        if (kept is not null
+            && string.Equals(kept.RefNo, refNo, StringComparison.Ordinal)
+            && string.Equals(kept.ExternalReference, expectation.ExternalReference, StringComparison.Ordinal))
+        {
+            return [kept];
+        }
+
+        return orders;
+    }
+
+    /// <summary>
+    /// Keeps the reference number of a paid order. A store that is full does not stop the status from being read: the
+    /// payment is paid whether or not the number is kept, and the next read tries again.
+    /// </summary>
+    /// <param name="externalReference">The external reference of the payment.</param>
+    /// <param name="refNo">The reference number of the paid order.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when the number is kept or the store refused it.</returns>
+    private async Task KeepAsync(string externalReference, string refNo, CancellationToken ct)
+    {
+        if (!TwoCheckoutIdentifiers.IsRefNo(refNo)
+            || string.Equals(await _ledger.FindAsync(externalReference, ct), refNo, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            await _ledger.RememberAsync(externalReference, refNo, ct);
+        }
+        catch (PluginStoreQuotaException)
+        {
+            _logger.LogWarning(
+                "The plugin store is full, so the order of payment {Reference} was not kept", externalReference);
+        }
+    }
+}

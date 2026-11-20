@@ -22,6 +22,9 @@ internal static class TwoCheckoutIdentifiers
     /// <summary>The longest error code accepted from 2Checkout.</summary>
     public const int MaxErrorCodeLength = 64;
 
+    /// <summary>The longest reference number of an order accepted.</summary>
+    public const int MaxRefNoLength = 20;
+
     /// <summary>Builds the external reference, and with it the gateway order id, of a payment.</summary>
     /// <param name="orderNumber">The host's order number of the payment attempt.</param>
     /// <returns>The reference: <see cref="ReferencePrefix"/> followed by the order number.</returns>
@@ -60,6 +63,17 @@ internal static class TwoCheckoutIdentifiers
         return !string.IsNullOrEmpty(errorCode)
             && errorCode.Length <= MaxErrorCodeLength
             && errorCode.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_');
+    }
+
+    /// <summary>
+    /// Tells whether a text is a reference number of an order as 2Checkout writes them: digits only. A text that is not
+    /// one is never put in a path or kept in the store.
+    /// </summary>
+    /// <param name="refNo">The text; may be <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> for 1 to 20 digits.</returns>
+    public static bool IsRefNo(string? refNo)
+    {
+        return !string.IsNullOrEmpty(refNo) && refNo.Length <= MaxRefNoLength && refNo.All(char.IsAsciiDigit);
     }
 
     /// <summary>Tells whether a text is a plain word of at most a given length.</summary>

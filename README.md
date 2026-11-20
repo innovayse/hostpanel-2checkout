@@ -18,8 +18,9 @@ an external plugin: a separate .NET class library that references only the publi
 
 | Host operation | 2Checkout | Notes |
 |---|---|---|
-| Start a payment | A signed ConvertPlus buy link, built in the plugin, no call to 2Checkout | One dynamic product with quantity one, the invoice amount, the configured currency and the host's order number as the external reference (`order-ext-ref`). The gateway order id is that reference, `hostpanel-` followed by the order number. The order number may hold letters, digits, dots, hyphens and underscores, at most 50 characters. The return address must be `https`. See "The buy link" below. |
-| Read the status | `GET /rest/6.0/orders/` with `ExternalRefNo` | The orders under the reference are read. `Paid` only when exactly one order is `COMPLETE` and it checks out, see "Paid" below. No order yet is `Pending`: 2Checkout creates an order only when the payer submits the payment. Orders that are all `CANCELED` or `REVERSED` are `Declined`. Everything else, and every status word the plugin does not know, is `Pending`. A failure of the call is raised, never mapped to a state, so the host asks again. |
+| Start a payment | A signed ConvertPlus buy link, built in the plugin, no call to 2Checkout | One dynamic product with quantity one, the invoice amount, the configured currency and the host's order number as the external reference (`order-ext-ref`). The gateway order id is that reference, `hostpanel-` followed by the order number. The order number may hold letters, digits, dots, hyphens and underscores, at most 50 characters. The return address must be `https`. The payer's e-mail address and language are put in the link when usable. See "The buy link" below. |
+| Read the status | `GET /rest/6.0/orders/` with `ExternalRefNo` | The orders under the reference are read. `Paid` only when exactly one order is `COMPLETE` and it checks out, see "Paid" below. No order yet is `Pending`: 2Checkout creates an order only when the payer submits the payment. Orders that are all `CANCELED` or `REVERSED` are `Declined`. Everything else, and every status word the plugin does not know, is `Pending`. A payment found paid has the reference number of its order kept, see "Orders older than the search" below. A failure of the call is raised, never mapped to a state, so the host asks again. |
+| Test Connection | `GET /rest/6.0/orders/?Limit=1` | The plugin reports its state through `IPluginStatus`: healthy when 2Checkout accepts the merchant code and the secret key, degraded when the buy link secret word is not saved, unavailable when the credentials are refused (401 or 403), a setting is missing or 2Checkout cannot be asked. The detail never repeats a key or a vendor text. |
 | Refund | `GET /rest/6.0/orders/`, then `POST /rest/6.0/orders/{RefNo}/refund/` | A refund by amount on the one complete order that checks out. See "Refunds" below. |
 
 Amounts: 2Checkout writes an amount in whole currency units with decimals, the host counts minor units. The conversion is exact in both
@@ -32,11 +33,11 @@ Configured on the Integrations page after installing the plugin.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `mode` | select: `test`, `live` | yes | An empty value means test; any other value is refused, so a typo cannot reach real money. |
+| `mode` | select: `test`, `live` | yes | An empty value or any value other than these is refused, so a typo or a half-configured plugin cannot reach real money. |
 | `merchant_code` | text | yes | The merchant code of the account, from Integrations, Webhooks and API in the 2Checkout control panel. One to 64 letters, digits, dots, hyphens or underscores. |
 | `secret_word` | secret | yes | The buy link secret word. It signs the buy links and is never part of a link. Stored encrypted by the host and never logged. |
 | `secret_key` | secret | yes | The secret key of the REST API. It authenticates the status and refund calls. Stored encrypted by the host and never logged. |
-| `currency` | select (30 currencies) | yes | The one currency the plugin charges in. The host offers 2Checkout only for invoices in this currency. |
+| `currency` | select (30 currencies) | yes | The one currency the plugin charges in. An empty value is refused like a wrong one; there is no default currency. The host offers 2Checkout only for invoices in this currency. |
 | `refund_reason` | text | no | The reason sent with every refund. It must be one of the refund reasons of the account. Defaults to `Other`. |
 | `refund_release_entries` | text area | no | Attempts of a refund that an administrator checked in the 2Checkout account and found not refunded there, one entry per line, written `refund-id@attempt` exactly as the error message shows it. A refund whose earlier attempt is recorded as started is sent again only when that attempt is listed. See "A refund that is stuck" below. |
 
@@ -51,6 +52,35 @@ not in the link, so the payer cannot change the amount, the currency or the refe
 
 The product name is the host's description, or `Invoice <order number>` without one. Characters that would split a product list or
 break a line are replaced and the name is cut to 100 characters.
+
+The payer's e-mail address is put in the link as `email` when the host knows a plain address (at most 255 characters, no
+display name), and the language of the host as `language` when it is one of the languages the checkout is known to offer
+(Bulgarian, Czech, Danish, German, Greek, English, Spanish, Finnish, French, Hebrew, Hungarian, Italian, Japanese, Dutch,
+Norwegian, Polish, Portuguese, Romanian, Russian, Swedish, Turkish and Chinese; a region such as `de-AT` is ignored).
+2Checkout does not sign these two, so the signature is the same with or without them and a payer who edits them changes
+nothing that is charged. The address is personal data and is never logged. The plugin sends no name, no country and no
+template (`tpl`): the host does not know the payer's name or country on the payment, and the template is a design
+decision of the merchant.
+
+## Orders older than the search
+
+The search of the orders only looks back 90 days, and 2Checkout refuses a refund of an order older than three months, so
+for a payer who pays and for a refund soon afterwards the search is enough. The plugin still keeps the reference number of
+the order of every payment a status read finds paid, in the plugin store under `order:<external reference>`. When the
+search of a later read or refund finds no order at all, the order is read by that number (`GET /rest/6.0/orders/{RefNo}/`)
+and judged by exactly the same checks as an order the search found; an answer that carries another reference number or
+another external reference is not the payment's order, and a reference number 2Checkout does not know leaves the payment
+pending. The entry only points at the order, so a later change of the order is always seen. A full store does not stop a
+paid payment from being reported paid.
+
+## Tax
+
+2Checkout adds tax on top of the price in the link when the account charges tax. The plugin compares `NetDiscountedPrice`,
+the order value without tax and after discounts, with the invoice, so a payer who pays tax on top is still paid for the
+invoice amount, and the tax is not income of the merchant and is not reconciled by the plugin. It is not a mismatch and
+needs no action in the host. If your prices are meant to include tax, set the tax treatment in the 2Checkout account
+instead of expecting the plugin to add it. A discount that lowers the net amount below the invoice makes the paid status
+carry the lower amount, which the host refuses. `TwoCheckoutTaxTests` pins this behaviour.
 
 ## Paid
 
@@ -204,6 +234,24 @@ The steps, the one-time setup and the marketplace upload are described in `rules
    `assets/icon.svg` and the `screenshots/` images, publishes `hostpanel-2checkout-X.Y.Z.zip` with its SHA-256 as a GitHub release and
    uploads the same zip to the plugin marketplace. The plugin id `2checkout` must already exist under the official publisher.
 
+## Decisions and what is not built
+
+- **The refund journal and the `refund_release_entries` setting stay, as known debt.** The journal is a workaround for the
+  missing idempotency key of a refund. 2Checkout does expose refund records: `GET /rest/6.0/refunds/?RefNo=<RefNo>` answers
+  a page of records with `RefundId`, `Amount`, `Currency` and a `Status` (`PENDING`, `APPROVED`, `PROCESSED`, `REJECTED`,
+  `CANCELLED`), and the SDK allows a gateway that can read the refunded total to skip a refund that already happened. The
+  journal can be replaced by that read, but its safety rests on details the documentation leaves open (which statuses
+  count as money returned, how a partial refund is paged, how soon a registered refund shows) and that cannot be checked
+  without a 2Checkout account, so the plugin keeps the record it can prove and does not move money on a guess.
+- **Webhooks (IPN, license change) and fraud or dispute events are not built.** The SDK still gives a callback no way to
+  settle a payment and has no held or dispute state, so a notification could only repeat what the status read already
+  returns.
+- **More than one currency is not built.** It needs a currency on `PaymentInstruction`, an SDK change.
+- **Saved methods for renewals are not built.** They need a first payment that stores the method and a charge by the
+  reference of an earlier order, and the exact calls and their scope cannot be settled without a live account.
+- **The signature that 2Checkout appends to the return address is not verified.** The order lookup decides the status, so
+  it would add little.
+
 ## Assumptions to verify in the test account
 
 The behaviour below follows the published 2Checkout documentation and has been tested only against canned answers, because the
@@ -242,6 +290,11 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
   up to 100 orders per page. The plugin raises a full page with no total and a total larger than the list it holds.
 - On a host without the advanced store capabilities, the host serialises the attempts of one refund id with its claim lease, because the plain plugin store cannot compare and set.
 - The plugin-wide store is available to the plugin from the host. A refused refund record expires after 30 days where the host supports a time to live; a started and a done record never expire.
+- `email` and `language` are parameters of the buy link that are not signed, `language` takes the lower case two letter
+  codes listed under "The buy link", and a code the checkout does not offer is ignored without failing the link.
+- `GET /rest/6.0/orders/{RefNo}/` answers one order in the same shape as an item of the search, and answers 404 for a
+  reference number it does not know. `GET /rest/6.0/orders/?Limit=1` answers an order list for valid credentials and 401
+  or 403 for refused ones.
 - Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
 
 ## Brand assets

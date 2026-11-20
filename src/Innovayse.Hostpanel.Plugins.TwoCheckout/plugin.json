@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "2checkout",
   "name": "2Checkout",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Innovayse",
   "description": "Payments through 2Checkout (Verifone) on a signed hosted checkout link, with the order status read from the 2Checkout API and refunds on request.",
   "type": "Payment",

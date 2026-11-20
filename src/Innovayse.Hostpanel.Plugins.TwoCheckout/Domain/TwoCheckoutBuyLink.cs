@@ -14,6 +14,13 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 /// </param>
 /// <param name="ReturnUrl">The https address the payer is sent back to after the purchase.</param>
 /// <param name="Mode">Whether the link asks for a test order or a real one.</param>
+/// <param name="PayerEmail">
+/// The payer's e-mail address, put in the link as a convenience when it is a plain address, or <see langword="null"/>.
+/// It is personal data and is never logged.
+/// </param>
+/// <param name="Language">
+/// The language the host asked for, put in the link when the checkout is known to offer it, or <see langword="null"/>.
+/// </param>
 internal sealed record TwoCheckoutBuyLink(
     string MerchantCode,
     TwoCheckoutCurrency Currency,
@@ -21,4 +28,6 @@ internal sealed record TwoCheckoutBuyLink(
     string ProductName,
     string ExternalReference,
     string ReturnUrl,
-    TwoCheckoutMode Mode);
+    TwoCheckoutMode Mode,
+    string? PayerEmail = null,
+    string? Language = null);
