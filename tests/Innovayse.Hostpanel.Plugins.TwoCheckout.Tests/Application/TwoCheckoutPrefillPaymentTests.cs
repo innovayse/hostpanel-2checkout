@@ -1,4 +1,3 @@
-using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Application;
