@@ -4,6 +4,13 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0]
+
+### Changed
+
+- The plugin is built on `Hostpanel.Sdk` 3.11.0.
+- The digits of an amount are written and read by the SDK's `PluginMoney`, so the plugin no longer carries its own minor unit arithmetic or the number of decimals kept on each currency. What is 2Checkout's own stays: the amount is a decimal number on the wire and must be above zero. Amounts are written and read as before, and a refund amount may now carry the currency's trailing zero (`10.50` instead of `10.5`), which is the same number.
+
 ## [1.1.0]
 
 ### Added

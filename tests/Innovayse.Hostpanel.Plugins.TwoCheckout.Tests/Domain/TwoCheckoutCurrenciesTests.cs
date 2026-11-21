@@ -1,3 +1,4 @@
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Tests.Domain;
@@ -40,16 +41,16 @@ public sealed class TwoCheckoutCurrenciesTests
             currency => Assert.Equal(currency, TwoCheckoutCurrencies.FromAlpha(currency.Alpha)));
     }
 
-    /// <summary>Yen has no decimal places and the others have two, which the amount conversion relies on.</summary>
+    /// <summary>Yen has no decimal places and the others have two, as the SDK knows them, which the amount conversion relies on.</summary>
     [Fact]
-    public void Exponent_IsZeroForYenAndTwoForTheOthers()
+    public void MinorUnitDigits_AreZeroForYenAndTwoForTheOthers()
     {
         var currencies = TwoCheckoutCurrencies.All;
 
-        Assert.Equal(0, Assert.Single(currencies, currency => currency.Alpha == "JPY").Exponent);
+        Assert.Equal(0, PluginMoney.GetMinorUnitDigits(Assert.Single(currencies, currency => currency.Alpha == "JPY").Numeric));
         Assert.All(
             currencies.Where(currency => currency.Alpha != "JPY"),
-            currency => Assert.Equal(2, currency.Exponent));
+            currency => Assert.Equal(2, PluginMoney.GetMinorUnitDigits(currency.Numeric)));
     }
 
     /// <summary>

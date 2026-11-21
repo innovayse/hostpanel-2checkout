@@ -1,18 +1,17 @@
 using System.Globalization;
+using Hostpanel.Sdk.Plugins.Payment;
 
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
 /// The conversion between the host's integer minor units and 2Checkout's decimal amounts. 2Checkout takes and reports
-/// an amount in whole currency units with decimals (<c>10.50</c>), the host counts the smallest unit (<c>1050</c>). It
-/// lives here so no other place formats or parses one. Neither direction rounds: an amount that does not fit the
-/// currency's decimal places, or the range of a minor unit, reads as unusable.
+/// an amount in whole currency units with decimals (<c>10.50</c>), the host counts the smallest unit (<c>1050</c>). The
+/// digits are written and read by the SDK's <see cref="PluginMoney"/>; this class only adds what is 2Checkout's own:
+/// the amount is a <see cref="decimal"/> on the wire and must be above zero. Neither direction rounds: an amount that
+/// does not fit the currency's decimal places, or the range of a minor unit, reads as unusable.
 /// </summary>
 internal static class TwoCheckoutAmounts
 {
-    /// <summary>The base of the decimal places of an amount.</summary>
-    private const int DecimalBase = 10;
-
     /// <summary>Converts an amount in minor units to the decimal number 2Checkout expects.</summary>
     /// <param name="amountMinor">The amount in the host's minor units; positive.</param>
     /// <param name="currency">The currency of the amount.</param>
@@ -20,12 +19,7 @@ internal static class TwoCheckoutAmounts
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is zero or negative.</exception>
     public static decimal ToDecimal(long amountMinor, TwoCheckoutCurrency currency)
     {
-        if (amountMinor <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(amountMinor), amountMinor, "An amount must be positive.");
-        }
-
-        return (decimal)amountMinor / Scale(currency);
+        return decimal.Parse(ToText(amountMinor, currency), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -37,8 +31,12 @@ internal static class TwoCheckoutAmounts
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is zero or negative.</exception>
     public static string ToText(long amountMinor, TwoCheckoutCurrency currency)
     {
-        var format = "F" + currency.Exponent.ToString(CultureInfo.InvariantCulture);
-        return ToDecimal(amountMinor, currency).ToString(format, CultureInfo.InvariantCulture);
+        if (amountMinor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amountMinor), amountMinor, "An amount must be positive.");
+        }
+
+        return PluginMoney.ToDecimalText(amountMinor, currency.Numeric);
     }
 
     /// <summary>Reads an amount 2Checkout reported back into minor units.</summary>
@@ -57,27 +55,17 @@ internal static class TwoCheckoutAmounts
             return null;
         }
 
-        var scale = Scale(currency);
-        if (amount.Value > long.MaxValue / scale)
+        try
+        {
+            return PluginMoney.ToMinorUnits(amount.Value.ToString(CultureInfo.InvariantCulture), currency.Numeric);
+        }
+        catch (FormatException)
         {
             return null;
         }
-
-        var scaled = amount.Value * scale;
-        return scaled == decimal.Truncate(scaled) ? (long)scaled : null;
-    }
-
-    /// <summary>Gets how many minor units make one whole currency unit.</summary>
-    /// <param name="currency">The currency.</param>
-    /// <returns>The decimal base to the power of the currency's decimal places.</returns>
-    private static long Scale(TwoCheckoutCurrency currency)
-    {
-        var scale = 1L;
-        for (var place = 0; place < currency.Exponent; place++)
+        catch (OverflowException)
         {
-            scale *= DecimalBase;
+            return null;
         }
-
-        return scale;
     }
 }
