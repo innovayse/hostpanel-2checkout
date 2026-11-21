@@ -30,6 +30,15 @@ internal static class TwoCheckoutBuyLinks
     /// <summary>The parameter that sets the language of the checkout; not signed.</summary>
     private const string LanguageParameter = "language";
 
+    /// <summary>The parameter that pre-fills the payer's full name; not signed.</summary>
+    private const string NameParameter = "name";
+
+    /// <summary>The parameter that pre-fills the payer's phone number; not signed.</summary>
+    private const string PhoneParameter = "phone";
+
+    /// <summary>The parameter that pre-fills the billing country as a two letter code; not signed.</summary>
+    private const string CountryParameter = "country";
+
     /// <summary>The parameter that carries the signature.</summary>
     private const string SignatureParameter = "signature";
 
@@ -100,16 +109,22 @@ internal static class TwoCheckoutBuyLinks
             all.Add(new KeyValuePair<string, string>(TestParameter, One));
         }
 
-        // The e-mail and the language are conveniences for the payer, not part of what is charged, so 2Checkout does
-        // not ask for them in the signature and a payer who edits them changes nothing that matters.
-        if (TwoCheckoutPrefill.Email(link.PayerEmail) is { } email)
+        // The payer's details are conveniences for the payer, not part of what is charged, so 2Checkout does not ask
+        // for them in the signature and a payer who edits them changes nothing that matters.
+        var prefilled = new (string Parameter, string? Value)[]
         {
-            all.Add(new KeyValuePair<string, string>(EmailParameter, email));
-        }
-
-        if (TwoCheckoutPrefill.Language(link.Language) is { } language)
+            (EmailParameter, TwoCheckoutPrefill.Email(link.PayerEmail)),
+            (LanguageParameter, TwoCheckoutPrefill.Language(link.Language)),
+            (NameParameter, TwoCheckoutPrefill.Name(link.PayerName)),
+            (PhoneParameter, TwoCheckoutPrefill.Phone(link.PayerPhone)),
+            (CountryParameter, TwoCheckoutPrefill.Country(link.BillingCountry)),
+        };
+        foreach (var (parameter, value) in prefilled)
         {
-            all.Add(new KeyValuePair<string, string>(LanguageParameter, language));
+            if (value is not null)
+            {
+                all.Add(new KeyValuePair<string, string>(parameter, value));
+            }
         }
 
         all.AddRange(signed);

@@ -5,10 +5,11 @@ using System.Text;
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
-/// The two keyed hashes this plugin computes: the signature of a buy link, made with the secret word, and the hash of
+/// The keyed hashes this plugin computes: the signature of a buy link, made with the secret word, and the hash of
 /// the API authentication header, made with the secret key. Both are HMAC-SHA256 written as lower-case hex, and both
 /// serialize a value as its length in bytes followed by the value. They live here so no other place hashes anything,
-/// and the secret never leaves the call that uses it.
+/// and the secret never leaves the call that uses it. The two building blocks, the serialization and the HMAC, are
+/// public because <see cref="TwoCheckoutIpnSignatures"/> builds the notification signatures from the same ones.
 /// </summary>
 internal static class TwoCheckoutSignatures
 {
@@ -44,7 +45,7 @@ internal static class TwoCheckoutSignatures
     /// <summary>Writes a value as its length in UTF-8 bytes followed by the value.</summary>
     /// <param name="value">The value.</param>
     /// <returns>The serialized value, for example <c>3USD</c>.</returns>
-    private static string Serialize(string value)
+    public static string Serialize(string value)
     {
         return Encoding.UTF8.GetByteCount(value).ToString(CultureInfo.InvariantCulture) + value;
     }
@@ -53,7 +54,7 @@ internal static class TwoCheckoutSignatures
     /// <param name="key">The secret key.</param>
     /// <param name="message">The message.</param>
     /// <returns>The hash as lower-case hex.</returns>
-    private static string HmacHex(string key, string message)
+    public static string HmacHex(string key, string message)
     {
         var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(message));
         return Convert.ToHexString(hash).ToLowerInvariant();

@@ -21,6 +21,17 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 /// <param name="Language">
 /// The language the host asked for, put in the link when the checkout is known to offer it, or <see langword="null"/>.
 /// </param>
+/// <param name="PayerName">
+/// The payer's full name or company name, put in the link when it is usable, or <see langword="null"/>. It is personal
+/// data and is never logged.
+/// </param>
+/// <param name="PayerPhone">
+/// The payer's phone number, put in the link when it is usable, or <see langword="null"/>. It is personal data and is
+/// never logged.
+/// </param>
+/// <param name="BillingCountry">
+/// The billing country as an ISO 3166-1 alpha-2 code, put in the link when it is one, or <see langword="null"/>.
+/// </param>
 internal sealed record TwoCheckoutBuyLink(
     string MerchantCode,
     TwoCheckoutCurrency Currency,
@@ -30,4 +41,7 @@ internal sealed record TwoCheckoutBuyLink(
     string ReturnUrl,
     TwoCheckoutMode Mode,
     string? PayerEmail = null,
-    string? Language = null);
+    string? Language = null,
+    string? PayerName = null,
+    string? PayerPhone = null,
+    string? BillingCountry = null);

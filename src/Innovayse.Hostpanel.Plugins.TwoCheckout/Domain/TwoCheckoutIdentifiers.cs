@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 
 /// <summary>
@@ -44,6 +46,19 @@ internal static class TwoCheckoutIdentifiers
         return ReferencePrefix + orderNumber;
     }
 
+    /// <summary>Tells whether a text is an external reference this plugin built.</summary>
+    /// <param name="externalReference">The text, as a notification carries it; may be <see langword="null"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> for <see cref="ReferencePrefix"/> followed by a valid order number, so a reference of
+    /// another system in the same account is never taken for one of the host.
+    /// </returns>
+    public static bool IsExternalReference([NotNullWhen(true)] string? externalReference)
+    {
+        return externalReference is not null
+            && externalReference.StartsWith(ReferencePrefix, StringComparison.Ordinal)
+            && IsPlain(externalReference[ReferencePrefix.Length..], MaxOrderNumberLength);
+    }
+
     /// <summary>Tells whether a text is usable as a merchant code.</summary>
     /// <param name="merchantCode">The merchant code as saved; may be <see langword="null"/>.</param>
     /// <returns><see langword="true"/> for 1 to 64 letters, digits, dots, hyphens and underscores.</returns>
@@ -71,7 +86,7 @@ internal static class TwoCheckoutIdentifiers
     /// </summary>
     /// <param name="refNo">The text; may be <see langword="null"/>.</param>
     /// <returns><see langword="true"/> for 1 to 20 digits.</returns>
-    public static bool IsRefNo(string? refNo)
+    public static bool IsRefNo([NotNullWhen(true)] string? refNo)
     {
         return !string.IsNullOrEmpty(refNo) && refNo.Length <= MaxRefNoLength && refNo.All(char.IsAsciiDigit);
     }

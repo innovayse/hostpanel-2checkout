@@ -146,4 +146,45 @@ public sealed class TwoCheckoutIdentifiersTests
     {
         Assert.False(TwoCheckoutIdentifiers.IsRefNo(refNo));
     }
+
+    /// <summary>The reference this plugin builds from an order number is recognised as one of its own.</summary>
+    /// <param name="reference">The reference.</param>
+    [Theory]
+    [InlineData("hostpanel-INV-1001")]
+    [InlineData("hostpanel-1")]
+    [InlineData("hostpanel-a.b_c-d")]
+    public void IsExternalReference_BuiltByThePlugin_IsTrue(string reference)
+    {
+        Assert.True(TwoCheckoutIdentifiers.IsExternalReference(reference));
+        Assert.Equal(reference, TwoCheckoutIdentifiers.ExternalReferenceFor(reference["hostpanel-".Length..]));
+    }
+
+    /// <summary>
+    /// A reference of another system, one without an order number, a long one or one with a character that is not
+    /// plain is not one of this plugin's.
+    /// </summary>
+    /// <param name="reference">The reference.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("hostpanel-")]
+    [InlineData("other-INV-1")]
+    [InlineData("HOSTPANEL-INV-1")]
+    [InlineData("hostpanel-INV 1")]
+    [InlineData("hostpanel-INV/1")]
+    public void IsExternalReference_AnythingElse_IsFalse(string? reference)
+    {
+        Assert.False(TwoCheckoutIdentifiers.IsExternalReference(reference));
+    }
+
+    /// <summary>An order number over the longest length makes the reference too long to be the plugin's.</summary>
+    [Fact]
+    public void IsExternalReference_OrderNumberTooLong_IsFalse()
+    {
+        var number = new string('1', TwoCheckoutIdentifiers.MaxOrderNumberLength);
+        var longest = TwoCheckoutIdentifiers.ReferencePrefix + number;
+
+        Assert.True(TwoCheckoutIdentifiers.IsExternalReference(longest));
+        Assert.False(TwoCheckoutIdentifiers.IsExternalReference(longest + "1"));
+    }
 }

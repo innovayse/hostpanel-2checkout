@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
+using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
@@ -57,19 +58,24 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The plugin declares no capability, no route and no external origin: settlement is the host polling the status,
-    /// so there is nothing to forward.
+    /// The plugin declares the endpoints capability and one public callback route, the notification address of
+    /// 2Checkout. The route has no permission and is not streaming, there is no client or admin route and no external
+    /// origin, and the gateway implements the contract the capability names.
     /// </summary>
     [Fact]
-    public void Manifest_DeclaresNoCapabilitiesOrRoutes()
+    public void Manifest_DeclaresTheEndpointsCapabilityAndTheNotificationRoute()
     {
         var manifest = Load();
 
-        Assert.Empty(manifest.Capabilities);
-        Assert.Empty(manifest.Api.Callbacks);
+        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities);
+        var route = Assert.Single(manifest.Api.Callbacks);
+        Assert.Equal(PluginRouteMethod.Post, route.Method);
+        Assert.Equal("/ipn", route.Path);
+        Assert.Empty(manifest.Api.CallbackProblems());
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
         Assert.Empty(manifest.ExternalOrigins);
+        Assert.True(typeof(IPluginEndpoints).IsAssignableFrom(typeof(TwoCheckoutPaymentGateway)));
     }
 
     /// <summary>
