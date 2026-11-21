@@ -44,7 +44,7 @@ enforces this.
   `Hostpanel.Sdk` package the plugin builds against, which is pinned in `Directory.Packages.props`.
 - `entryPoint` is the full name of the gateway class,
   `Innovayse.Hostpanel.Plugins.<Name>.Application.<Name>PaymentGateway`, and must be updated if the class moves.
-- This plugin has no webhook: the host polls the status, which always reads the vendor's own state. A webhook is added only when it changes something the status call cannot read. It is a route under `api.callbacks` with the `endpoints` capability, received through `IPluginEndpoints` and answered with `PluginReply.Raw` as plain text. It has no permission and is not streaming; `PluginManifestTests` checks both.
+- The one webhook is 2Checkout's Instant Payment Notification, `POST /ipn` under `api.callbacks` with the `endpoints` capability, received through `IPluginEndpoints` and answered with `PluginReply.Raw` as plain text. It only prompts the host to read an order (`RequestOrderReadAsync`) after its signature is verified: the status always reads the vendor's own state, and a notification never settles a payment. It has no permission and is not streaming; `PluginManifestTests` checks both.
 - `settings` declares every setting the code reads. A secret setting has `"type": "secret"`; the host
   stores it encrypted and never shows it again. `PluginManifestTests` fails when the code reads a
   key the manifest does not declare.

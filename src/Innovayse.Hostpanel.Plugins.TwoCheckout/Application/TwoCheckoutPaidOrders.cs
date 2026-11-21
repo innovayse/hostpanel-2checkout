@@ -54,19 +54,28 @@ internal sealed class TwoCheckoutPaidOrders
     }
 
     /// <summary>
-    /// Finds the one complete order of a payment that checks out, which is the order a refund goes to.
+    /// Finds the one complete order of a payment that checks out, which is the order a refund goes to. With the
+    /// reference number the host recorded for the payment, the order is read by that number and the search is not
+    /// made; without it, or with a text that is not a reference number, the search and the kept order find it. Either
+    /// way the order is judged by the same checks.
     /// </summary>
     /// <param name="client">The client of 2Checkout.</param>
     /// <param name="expectation">What an order must be to count as the payment.</param>
+    /// <param name="refNo">
+    /// The reference number the host recorded when the payment became paid, or <see langword="null"/> when it holds
+    /// none.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The paid order, or <see langword="null"/> when the payment has none that checks out.</returns>
     /// <exception cref="Exceptions.TwoCheckoutApiException">
     /// 2Checkout refused a call or could not be reached.
     /// </exception>
     public async Task<TwoCheckoutPaidOrder?> FindAsync(
-        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, CancellationToken ct)
+        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, string? refNo, CancellationToken ct)
     {
-        var orders = await SearchWithKeptOrderAsync(client, expectation, ct);
+        var orders = TwoCheckoutIdentifiers.IsRefNo(refNo)
+            ? await ReadByNumberAsync(client, refNo, expectation, ct)
+            : await SearchWithKeptOrderAsync(client, expectation, ct);
         return TwoCheckoutOrderStatusMapper.FindPaidOrder(orders, expectation);
     }
 
@@ -87,15 +96,27 @@ internal sealed class TwoCheckoutPaidOrders
             return orders;
         }
 
-        var kept = await client.GetOrderAsync(refNo, ct);
-        if (kept is not null
-            && string.Equals(kept.RefNo, refNo, StringComparison.Ordinal)
-            && string.Equals(kept.ExternalReference, expectation.ExternalReference, StringComparison.Ordinal))
-        {
-            return [kept];
-        }
+        return await ReadByNumberAsync(client, refNo, expectation, ct);
+    }
 
-        return orders;
+    /// <summary>
+    /// Reads one order by its reference number. Only an order that carries that number and the payment's external
+    /// reference counts as the payment's order, so a number that points at another order finds nothing.
+    /// </summary>
+    /// <param name="client">The client of 2Checkout.</param>
+    /// <param name="refNo">The reference number of the order; a valid one.</param>
+    /// <param name="expectation">What an order must be to count as the payment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The order alone; empty when 2Checkout does not know it or it is not the payment's order.</returns>
+    private static async Task<IReadOnlyList<TwoCheckoutOrder>> ReadByNumberAsync(
+        ITwoCheckoutApi client, string refNo, TwoCheckoutExpectation expectation, CancellationToken ct)
+    {
+        var order = await client.GetOrderAsync(refNo, ct);
+        return order is not null
+            && string.Equals(order.RefNo, refNo, StringComparison.Ordinal)
+            && string.Equals(order.ExternalReference, expectation.ExternalReference, StringComparison.Ordinal)
+                ? [order]
+                : [];
     }
 
     /// <summary>

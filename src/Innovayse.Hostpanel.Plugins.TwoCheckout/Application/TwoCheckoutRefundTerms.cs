@@ -13,8 +13,13 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 /// The <c>refund_release_entries</c> setting, which lists the attempts an administrator released; may be
 /// <see langword="null"/> when nothing is listed.
 /// </param>
+/// <param name="RefNo">
+/// The reference number of the order the host recorded when the payment became paid (the transaction id of the refund
+/// instruction), or <see langword="null"/> when the host holds none; the order is then found by the search.
+/// </param>
 internal sealed record TwoCheckoutRefundTerms(
     TwoCheckoutExpectation Expectation,
     long AmountMinor,
     string Reason,
-    string? ReleasedEntries);
+    string? ReleasedEntries,
+    string? RefNo = null);

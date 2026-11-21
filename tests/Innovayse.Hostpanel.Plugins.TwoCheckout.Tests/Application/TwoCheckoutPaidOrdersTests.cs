@@ -252,6 +252,139 @@ public sealed class TwoCheckoutPaidOrdersTests
             harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.RefundPath(TwoCheckoutSamples.RefNo));
     }
 
+    /// <summary>Builds the host's refund instruction for the sample payment.</summary>
+    /// <param name="transactionId">The reference number the host recorded, or <see langword="null"/>.</param>
+    /// <returns>The instruction.</returns>
+    private static RefundInstruction RefundOf(string? transactionId)
+    {
+        return new RefundInstruction(TwoCheckoutSamples.Reference, 525, "refund-1", 0)
+        {
+            TransactionId = transactionId,
+        };
+    }
+
+    /// <summary>
+    /// A refund that carries the reference number the host recorded reads that order and refunds it, without the
+    /// search of the orders and without the kept number, so the lookback of the search no longer matters.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_InstructionCarriesTheNumber_ReadsTheOrderWithoutTheSearch()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Get, OrderPath, HttpStatusCode.OK, TwoCheckoutSamples.Order());
+        harness.Handler.Reply(
+            HttpMethod.Post, TwoCheckoutSamples.RefundPath(TwoCheckoutSamples.RefNo), HttpStatusCode.OK, "true");
+
+        var reference = await harness.Gateway.RefundAsync(RefundOf(TwoCheckoutSamples.RefNo), CancellationToken.None);
+
+        Assert.Equal(TwoCheckoutRefundJournal.ReferenceFor(TwoCheckoutSamples.RefNo, "refund-1"), reference);
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.OrdersPath);
+        Assert.Contains(
+            harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.RefundPath(TwoCheckoutSamples.RefNo));
+    }
+
+    /// <summary>
+    /// An order read by the number the host recorded is refused when it carries another number or another external
+    /// reference, so a wrong transaction id can never send a refund to the order of another payment.
+    /// </summary>
+    /// <param name="refNo">The reference number the answer carries.</param>
+    /// <param name="reference">The external reference the answer carries.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("999002", TwoCheckoutSamples.Reference)]
+    [InlineData(TwoCheckoutSamples.RefNo, "hostpanel-OTHER")]
+    public async Task RefundAsync_NumberPointsAtAnotherOrder_IsRefusedAndNothingIsRefunded(
+        string refNo, string reference)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get, OrderPath, HttpStatusCode.OK, TwoCheckoutSamples.Order(refNo: refNo, reference: reference));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.RefundAsync(RefundOf(TwoCheckoutSamples.RefNo), CancellationToken.None));
+
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path.EndsWith("/refund/", StringComparison.Ordinal));
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.OrdersPath);
+    }
+
+    /// <summary>An order read by the recorded number that is not complete, or whose amount does not check out, is
+    /// not refunded.</summary>
+    /// <param name="status">The status of the order the read answers with.</param>
+    /// <param name="price">The net price of the order the read answers with.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("PENDING", "10.50")]
+    [InlineData("REFUND", "10.50")]
+    [InlineData("COMPLETE", "10.505")]
+    public async Task RefundAsync_NumberReadsAnOrderThatDoesNotCheckOut_IsRefused(string status, string price)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get, OrderPath, HttpStatusCode.OK, TwoCheckoutSamples.Order(status: status, price: price));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.RefundAsync(RefundOf(TwoCheckoutSamples.RefNo), CancellationToken.None));
+
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path.EndsWith("/refund/", StringComparison.Ordinal));
+    }
+
+    /// <summary>A recorded number that 2Checkout does not know is refused; the search is not made instead.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_NumberIsUnknownToTwoCheckout_IsRefusedWithoutTheSearch()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get, OrderPath, HttpStatusCode.NotFound, TwoCheckoutSamples.Error("NOT_FOUND", "no"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => harness.Gateway.RefundAsync(RefundOf(TwoCheckoutSamples.RefNo), CancellationToken.None));
+
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.OrdersPath);
+    }
+
+    /// <summary>
+    /// Without a recorded number, or with a text that is not a reference number, the order is found the way it was
+    /// before: by the search of the orders.
+    /// </summary>
+    /// <param name="transactionId">The transaction id of the instruction.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("../refund")]
+    public async Task RefundAsync_NoUsableNumber_FindsTheOrderBySearch(string? transactionId)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get,
+            TwoCheckoutSamples.OrdersPath,
+            HttpStatusCode.OK,
+            TwoCheckoutSamples.List(TwoCheckoutSamples.Order()));
+        harness.Handler.Reply(
+            HttpMethod.Post, TwoCheckoutSamples.RefundPath(TwoCheckoutSamples.RefNo), HttpStatusCode.OK, "true");
+
+        var reference = await harness.Gateway.RefundAsync(RefundOf(transactionId), CancellationToken.None);
+
+        Assert.Equal(TwoCheckoutRefundJournal.ReferenceFor(TwoCheckoutSamples.RefNo, "refund-1"), reference);
+        Assert.Contains(harness.Handler.Requests, r => r.Path == TwoCheckoutSamples.OrdersPath);
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Path == OrderPath);
+    }
+
+    /// <summary>A failure while reading the order by the recorded number is raised so the host asks again.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_ReadingTheOrderByNumberFails_IsRaised()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get, OrderPath, HttpStatusCode.InternalServerError, TwoCheckoutSamples.Error("ERROR", "x"));
+
+        await Assert.ThrowsAsync<TwoCheckoutApiException>(
+            () => harness.Gateway.RefundAsync(RefundOf(TwoCheckoutSamples.RefNo), CancellationToken.None));
+    }
+
     /// <summary>A failure while reading the kept order is raised so the host asks again.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]

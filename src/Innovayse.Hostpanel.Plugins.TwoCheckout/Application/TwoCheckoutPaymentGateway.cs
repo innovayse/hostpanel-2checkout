@@ -1,5 +1,6 @@
 using System.Net;
 using Hostpanel.Sdk.Base;
+using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
@@ -20,20 +21,24 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Application;
 /// 2Checkout (Verifone) payment gateway plugin, published by Innovayse. A payment is a signed hosted ConvertPlus buy
 /// link the payer pays on 2Checkout's own checkout; the link carries the host's order number as its external reference,
 /// which is the gateway order id. The plugin reads the orders under that reference when the host asks for the status,
-/// and refunds a completed order on request. It declares no callback route: payments settle through the host's polling
-/// of the status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays creates no order and
+/// and refunds a completed order on request. Payments settle through the host's reading of the status. The one callback
+/// route, 2Checkout's Instant Payment Notification, only asks the host to read an order sooner: it never settles a
+/// payment. The plugin does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays creates no order and
 /// needs no call. It implements <see cref="IPluginStatus"/> so the admin's Test Connection makes a real authenticated
-/// call. The refund flow and the search for the order of a payment are their own services; this class reads the
-/// settings, builds the client and delegates. Configured from the admin Integrations page through the
+/// call. The refund flow, the search for the order of a payment and the notification are their own services; this class
+/// reads the settings, builds the client and delegates. Configured from the admin Integrations page through the
 /// <c>integration:2checkout:*</c> settings.
 /// </summary>
-public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus
+public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginStatus, IPluginEndpoints
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "2checkout";
 
     /// <summary>The refund reason used until an administrator names one of the account.</summary>
     private const string DefaultRefundReason = "Other";
+
+    /// <summary>The problem code of a call that is not a callback, which the plugin does not serve.</summary>
+    private const string CallbackOnlyCode = "twocheckout_callback_only";
 
     /// <summary>The <c>mode</c> setting value that selects test orders.</summary>
     private const string TestModeName = "test";
@@ -52,6 +57,9 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
 
     /// <summary>The refund flow, with its records in the plugin's own storage.</summary>
     private readonly TwoCheckoutRefunds _refunds;
+
+    /// <summary>Answers 2Checkout's Instant Payment Notification.</summary>
+    private readonly TwoCheckoutIpnEndpoint _ipn;
 
     /// <summary>Gives the current time to the API client.</summary>
     private readonly TimeProvider _time;
@@ -92,6 +100,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         _time = time;
         _paidOrders = new TwoCheckoutPaidOrders(new TwoCheckoutOrderLedger(store), logger);
         _refunds = new TwoCheckoutRefunds(new TwoCheckoutRefundRecords(store), _paidOrders, logger);
+        _ipn = new TwoCheckoutIpnEndpoint(time, logger);
     }
 
     /// <inheritdoc/>
@@ -99,8 +108,8 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The payer's e-mail address and the language are put in the link as conveniences when they are usable; neither is
-    /// part of the signature, because 2Checkout does not sign them.
+    /// The payer's e-mail address, name, phone number, billing country and the language are put in the link as
+    /// conveniences when they are usable; none is part of the signature, because 2Checkout does not sign them.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is null.</exception>
     /// <exception cref="ArgumentException">
@@ -131,7 +140,10 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
             instruction.ReturnUrl,
             ConfiguredMode(),
             instruction.PayerEmail,
-            instruction.Language);
+            instruction.Language,
+            instruction.PayerName,
+            instruction.PayerPhone,
+            instruction.BillingCountry);
         var address = TwoCheckoutBuyLinks.Create(link, Require(TwoCheckoutConfigKeys.SecretWord));
 
         // The link is built and signed here, so no call is made: the order does not exist until the payer pays.
@@ -234,6 +246,12 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// setting lets the administrator release one attempt.
     /// </para>
     /// <para>
+    /// <see cref="RefundInstruction.TransactionId"/> is the reference number of the order the plugin reported when the
+    /// payment became paid. When the host holds it, the order is read by that number and checked like any other, so the
+    /// refund does not depend on how far back the search of the orders reaches; without it, the search and the kept
+    /// order find the order as before.
+    /// </para>
+    /// <para>
     /// <see cref="RefundInstruction.AlreadyRefundedMinor"/> is not used, because the plugin does not read the refunds
     /// 2Checkout holds for an order (see the README).
     /// </para>
@@ -266,8 +284,26 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction.RefundId);
         ValidateRefund(instruction.GatewayOrderId, instruction.AmountMinor);
 
-        var terms = RefundTermsFor(instruction.GatewayOrderId, instruction.AmountMinor);
+        var terms = RefundTermsFor(instruction.GatewayOrderId, instruction.AmountMinor, instruction.TransactionId);
         return await _refunds.RefundAsync(CreateClient(), terms, instruction.RefundId, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The one route is 2Checkout's Instant Payment Notification, declared under <c>api.callbacks</c>. It is verified by
+    /// its signature, made with the API secret key, and only asks the host to read the order named by its external
+    /// reference; see <see cref="TwoCheckoutIpnEndpoint"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="call"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The <c>secret_key</c> setting is missing.</exception>
+    public async Task<PluginReply> HandleAsync(PluginCall call, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+
+        // The manifest declares no client or admin route, so such a call is not one the plugin expects.
+        return call.Area == PluginArea.Callback
+            ? await _ipn.HandleAsync(call, Require(TwoCheckoutConfigKeys.SecretKey), ct)
+            : PluginReply.Problem((int)HttpStatusCode.Forbidden, CallbackOnlyCode);
     }
 
     /// <summary>Tells whether a failure is 2Checkout refusing the merchant code or the secret key.</summary>
@@ -302,15 +338,20 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <summary>Reads what a refund is made of from the settings of this moment.</summary>
     /// <param name="gatewayOrderId">The external reference of the payment.</param>
     /// <param name="amountMinor">The amount in minor units.</param>
+    /// <param name="refNo">
+    /// The reference number of the order the host recorded for the payment, or <see langword="null"/> when it holds
+    /// none.
+    /// </param>
     /// <returns>The terms of the refund.</returns>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
-    private TwoCheckoutRefundTerms RefundTermsFor(string gatewayOrderId, long amountMinor)
+    private TwoCheckoutRefundTerms RefundTermsFor(string gatewayOrderId, long amountMinor, string? refNo = null)
     {
         return new TwoCheckoutRefundTerms(
             Expect(gatewayOrderId),
             amountMinor,
             ConfiguredRefundReason(),
-            GetConfig(TwoCheckoutConfigKeys.RefundReleaseEntries));
+            GetConfig(TwoCheckoutConfigKeys.RefundReleaseEntries),
+            refNo);
     }
 
     /// <summary>

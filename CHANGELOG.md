@@ -4,6 +4,26 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0]
+
+### Added
+
+- A refund reads the order by the reference number the host recorded when the payment became paid
+  (`RefundInstruction.TransactionId`) and no longer needs the search of the orders, which only looks back 90 days. The order is
+  judged by the same checks as before; a number that points at another order, an order that is not complete or does not check
+  out, or a number 2Checkout does not know is refused, and the search is not tried instead. A payment the host recorded before it
+  kept the transaction id is refunded through the search and the kept number as before; that path can be removed once no such
+  payment can be refunded any more.
+- The buy link carries the payer's name (`name`), phone number (`phone`) and billing country (`country`) when the host knows them
+  and they are usable. None of them is signed, so the signature is unchanged, and none of them is logged. A tax number, company
+  name and invoice lines are not sent.
+- The Instant Payment Notification of 2Checkout is accepted at the callback route `POST /ipn`, declared with the `endpoints`
+  capability. The notification is verified with its `SIGNATURE_SHA2_256` signature under the API secret key. For an order of the
+  host the plugin asks the host to read that order now, and answers with the signed acknowledgement tag; a notification that does
+  not verify is refused with status 403. The status in a notification is never used and nothing is marked paid from it: the status
+  read decides. Set the IPN URL in the 2Checkout control panel to enable it, as the README describes; without it the host reads
+  payments on its own schedule as before.
+
 ## [1.2.0]
 
 ### Changed

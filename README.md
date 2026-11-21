@@ -18,7 +18,7 @@ an external plugin: a separate .NET class library that references only the publi
 
 | Host operation | 2Checkout | Notes |
 |---|---|---|
-| Start a payment | A signed ConvertPlus buy link, built in the plugin, no call to 2Checkout | One dynamic product with quantity one, the invoice amount, the configured currency and the host's order number as the external reference (`order-ext-ref`). The gateway order id is that reference, `hostpanel-` followed by the order number. The order number may hold letters, digits, dots, hyphens and underscores, at most 50 characters. The return address must be `https`. The payer's e-mail address and language are put in the link when usable. See "The buy link" below. |
+| Start a payment | A signed ConvertPlus buy link, built in the plugin, no call to 2Checkout | One dynamic product with quantity one, the invoice amount, the configured currency and the host's order number as the external reference (`order-ext-ref`). The gateway order id is that reference, `hostpanel-` followed by the order number. The order number may hold letters, digits, dots, hyphens and underscores, at most 50 characters. The return address must be `https`. The payer's e-mail address, name, phone number, billing country and language are put in the link when usable. See "The buy link" below. |
 | Read the status | `GET /rest/6.0/orders/` with `ExternalRefNo` | The orders under the reference are read. `Paid` only when exactly one order is `COMPLETE` and it checks out, see "Paid" below. No order yet is `Pending`: 2Checkout creates an order only when the payer submits the payment. Orders that are all `CANCELED` or `REVERSED` are `Declined`. Everything else, and every status word the plugin does not know, is `Pending`. A payment found paid has the reference number of its order kept, see "Orders older than the search" below. A failure of the call is raised, never mapped to a state, so the host asks again. |
 | Test Connection | `GET /rest/6.0/orders/?Limit=1` | The plugin reports its state through `IPluginStatus`: healthy when 2Checkout accepts the merchant code and the secret key, degraded when the buy link secret word is not saved, unavailable when the credentials are refused (401 or 403), a setting is missing or 2Checkout cannot be asked. The detail never repeats a key or a vendor text. |
 | Refund | `GET /rest/6.0/orders/`, then `POST /rest/6.0/orders/{RefNo}/refund/` | A refund by amount on the one complete order that checks out. See "Refunds" below. |
@@ -57,10 +57,15 @@ The payer's e-mail address is put in the link as `email` when the host knows a p
 display name), and the language of the host as `language` when it is one of the languages the checkout is known to offer
 (Bulgarian, Czech, Danish, German, Greek, English, Spanish, Finnish, French, Hebrew, Hungarian, Italian, Japanese, Dutch,
 Norwegian, Polish, Portuguese, Romanian, Russian, Swedish, Turkish and Chinese; a region such as `de-AT` is ignored).
-2Checkout does not sign these two, so the signature is the same with or without them and a payer who edits them changes
-nothing that is charged. The address is personal data and is never logged. The plugin sends no name, no country and no
-template (`tpl`): the host does not know the payer's name or country on the payment, and the template is a design
-decision of the merchant.
+The payer's full name goes in as `name` (at most 100 characters), the phone number as `phone` (at most 30 characters) and the
+billing country as `country`, the two letter code of the host in upper case. A name or a phone number with a control character
+is left out, and so is a country that is not two letters. The two limits are the plugin's own, not 2Checkout's. 2Checkout does
+not sign any of these parameters, so the signature is the same with or without them and a payer who edits them changes nothing
+that is charged. The address, the name and the phone number are personal data and are never logged. The plugin sends no tax or
+company number, no invoice lines and no template (`tpl`): the link takes one product with one price and the plugin compares the
+net amount, so a line list could not be checked against what 2Checkout reports, and the template is a design decision of the
+merchant. `company-name` and `fiscal-code` exist in the link, but the host gives a name that may be a company or a person and a
+tax number that may be a VAT number, so neither is mapped onto them.
 
 ## Orders older than the search
 
@@ -72,6 +77,13 @@ and judged by exactly the same checks as an order the search found; an answer th
 another external reference is not the payment's order, and a reference number 2Checkout does not know leaves the payment
 pending. The entry only points at the order, so a later change of the order is always seen. A full store does not stop a
 paid payment from being reported paid.
+
+A refund does not need the search when the host holds the reference number: the host records the transaction id the plugin
+reported when the payment became paid (the `RefNo`) and hands it back in `RefundInstruction.TransactionId`. The order is then read
+by that number and judged by the same checks, and the search is not made. A number that points at another order, an order that
+is not complete or does not check out, or a number 2Checkout does not know is refused, and the search is not tried instead. A
+payment the host recorded before it kept the transaction id has none, and its refund finds the order through the search and the
+kept number as before; that path can go once no such payment can be refunded any more.
 
 ## Tax
 
@@ -101,9 +113,28 @@ is raised as incomplete, and an answer larger than 4 MiB is not read.
 
 ## Settlement
 
-Payments settle only through the host's status polling: the host calls `GetStatusAsync`, which reads the orders of 2Checkout every
-time. The plugin takes no webhook (IPN): a notification could only repeat what the status call already reads, and the plugin would
-act on nothing in it. The manifest declares no capability, no route and no external origin.
+Payments settle only through the host's status reads: the host calls `GetStatusAsync`, which reads the orders of 2Checkout every
+time. The plugin takes the Instant Payment Notification (IPN) of 2Checkout only as a hint that an order probably changed. The
+manifest declares the `endpoints` capability and one callback route, `POST /ipn`, and no client or admin route and no external
+origin.
+
+A notification is handled in this order:
+
+1. The signature is verified. The `SIGNATURE_SHA2_256` field must equal the HMAC-SHA256, under the API secret key
+   (`secret_key`), of every other field in the order received, each written as its length in bytes followed by the value, as the
+   2Checkout documentation describes. The `HASH` and `SIGNATURE_SHA3_256` fields are not part of what is signed and are not
+   accepted as a signature. A notification without a valid signature is answered with status 403 and the text
+   `<EPAYMENT>Error. Cannot verify signature.</EPAYMENT>`, and nothing else happens.
+2. When the external reference (`REFNOEXT`) is one this plugin built (`hostpanel-` followed by an order number) and the host can
+   be asked, the plugin asks the host to read that order now (`RequestOrderReadAsync`). Any other reference is ignored.
+3. The notification is acknowledged with status 200 and the signed tag 2Checkout waits for,
+   `<sig algo="sha256" date="yyyyMMddHHmmss">hex signature</sig>`, built from the first product id, the first product name, the notification date and the
+   current time.
+
+The status in the notification (`ORDERSTATUS`) is never used. The plugin marks nothing paid from a notification: the host then calls
+`GetStatusAsync`, which asks 2Checkout for the order, and that read decides. A host that cannot be asked to read an order still gets
+the notification acknowledged, and reads pending orders on its own schedule. A notification that cannot be verified because the
+`secret_key` setting is missing fails as a plugin fault. Nothing of a notification, not even the order number, is logged.
 
 ## Refunds
 
@@ -177,6 +208,11 @@ The plugin does not implement `IPaymentCancelPlugin`: a link nobody pays creates
    signed with an unknown key is refused with `PLUGIN_SIGNATURE_KEY_UNKNOWN`.
 3. In Hostpanel open Settings, Plugin Manager, Install Plugin and upload the ZIP. Restart from the banner.
 4. Open Integrations, the 2Checkout card, enter the merchant code, the secret word and the secret key, choose test first, save and enable.
+5. Optional, so that the host reads a payment as soon as it is paid: in the 2Checkout control panel, under Integrations, Webhooks
+   and API, set the IPN URL to the address the host serves the callback routes of this plugin under, followed by `/ipn`. That
+   address has the form `https://<panel host>/api/plugins/2checkout/callback`. Without it the host still reads the payment on its
+   own schedule. The IPN URL is one per account, so an account shared with another integration needs that integration to accept
+   the same notifications.
 
 ## Testing with test orders
 
@@ -195,15 +231,15 @@ dotnet test Innovayse.Hostpanel.Plugins.TwoCheckout.sln -c Release
 
 The tests run against a fake HTTP handler that answers canned 2Checkout JSON, a fake plugin store and a fixed clock, so they need no
 network and no credentials. They cover the signature against the documented example, the buy link, the authentication header, the
-search, every check of a paid order, the refund record and its retries, configuration, the layer rules, and that `plugin.json` reads
+search, every check of a paid order, the refund record and its retries, the notification and its signature, configuration, the layer rules, and that `plugin.json` reads
 as the SDK manifest, names the entry point and declares exactly the settings the code reads.
 
 Layout:
 
 ```
 src/Innovayse.Hostpanel.Plugins.TwoCheckout/
-  Domain/            currencies, amounts, signatures, buy link, order checks, refund record, enums
-  Application/       TwoCheckoutPaymentGateway (the entry point), status mapping, Configuration/ (setting keys),
+  Domain/            currencies, amounts, signatures (buy link, API, notification), buy link, order checks, refund record, enums
+  Application/       TwoCheckoutPaymentGateway (the entry point), status mapping, the notification, Configuration/ (setting keys),
                      Exceptions/ (the vendor failure), Interfaces/ITwoCheckoutApi (the port)
   Infrastructure/    TwoCheckoutApiClient, request bodies, endpoints, Dtos/ (2Checkout JSON), Configuration/ (client options)
   plugin.json        the manifest shipped in the package
@@ -243,9 +279,9 @@ The steps, the one-time setup and the marketplace upload are described in `rules
   journal can be replaced by that read, but its safety rests on details the documentation leaves open (which statuses
   count as money returned, how a partial refund is paged, how soon a registered refund shows) and that cannot be checked
   without a 2Checkout account, so the plugin keeps the record it can prove and does not move money on a guess.
-- **Webhooks (IPN, license change) and fraud or dispute events are not built.** The SDK still gives a callback no way to
-  settle a payment and has no held or dispute state, so a notification could only repeat what the status read already
-  returns.
+- **The IPN only prompts a read, and the License Change Notification and fraud or dispute events are not built.** The SDK gives
+  a callback no way to settle a payment and has no held or dispute state, so a notification can only make the host read an order
+  sooner, and the status read stays the one place that decides.
 - **More than one currency is not built.** It needs a currency on `PaymentInstruction`, an SDK change.
 - **Saved methods for renewals are not built.** They need a first payment that stores the method and a charge by the
   reference of an earlier order, and the exact calls and their scope cannot be settled without a live account.
@@ -292,6 +328,15 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 - The plugin-wide store is available to the plugin from the host. A refused refund record expires after 30 days where the host supports a time to live; a started and a done record never expire.
 - `email` and `language` are parameters of the buy link that are not signed, `language` takes the lower case two letter
   codes listed under "The buy link", and a code the checkout does not offer is ignored without failing the link.
+- `name`, `phone` and `country` are parameters of the buy link that are not signed, and `country` takes a two letter code; a
+  value the checkout does not take is ignored without failing the link. The lengths of 100 and 30 characters are the plugin's own.
+- The IPN is signed with the API secret key, not the buy link secret word, and the length of a value in the signed string is its
+  length in bytes (UTF-8), as for the buy link. The documentation shows the length of a value but does not say whether it counts
+  bytes or characters, and the two agree for plain ASCII values; confirm it with a test notification that carries an accented
+  character.
+- The IPN URL of the account is the callback address of the host with `/ipn`, the host forwards the posted form as the
+  body of the call, and the `<sig>` acknowledgement with a 200 is the answer 2Checkout waits for (the documentation shows it;
+  the status of a refused notification is the plugin's own choice). Confirm both with a test order.
 - `GET /rest/6.0/orders/{RefNo}/` answers one order in the same shape as an item of the search, and answers 404 for a
   reference number it does not know. `GET /rest/6.0/orders/?Limit=1` answers an order list for valid credentials and 401
   or 403 for refused ones.

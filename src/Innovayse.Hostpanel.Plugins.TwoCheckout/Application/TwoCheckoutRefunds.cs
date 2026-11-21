@@ -51,7 +51,7 @@ internal sealed class TwoCheckoutRefunds
     /// </exception>
     public async Task<string> RefundAsync(ITwoCheckoutApi client, TwoCheckoutRefundTerms terms, CancellationToken ct)
     {
-        var paid = await FindRefundableOrderAsync(client, terms.Expectation, ct);
+        var paid = await FindRefundableOrderAsync(client, terms, ct);
         await client.RefundOrderAsync(paid.RefNo, terms.AmountMinor, terms.Expectation.Currency, terms.Reason, ct);
         return TwoCheckoutRefundJournal.ReferenceFor(paid.RefNo, TwoCheckoutRefundJournal.NewRefundId());
     }
@@ -105,7 +105,7 @@ internal sealed class TwoCheckoutRefunds
             attempt = earlier.Attempt + 1;
         }
 
-        var paid = await FindRefundableOrderAsync(client, terms.Expectation, ct);
+        var paid = await FindRefundableOrderAsync(client, terms, ct);
 
         // Written before the call: if the call is made and its answer is lost, a retry must find this record. A later
         // attempt replaces the record of the earlier one in one write, so the store never holds a gap, and the first
@@ -174,7 +174,7 @@ internal sealed class TwoCheckoutRefunds
     /// Finds the one complete order of a payment that checks out, which is the order a refund goes to.
     /// </summary>
     /// <param name="client">The client of 2Checkout.</param>
-    /// <param name="expectation">What the order must be.</param>
+    /// <param name="terms">What the refund is made of; its reference number, when it has one, reads the order.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The order.</returns>
     /// <exception cref="InvalidOperationException">
@@ -182,9 +182,9 @@ internal sealed class TwoCheckoutRefunds
     /// </exception>
     /// <exception cref="TwoCheckoutApiException">2Checkout refused the search or could not be reached.</exception>
     private async Task<TwoCheckoutPaidOrder> FindRefundableOrderAsync(
-        ITwoCheckoutApi client, TwoCheckoutExpectation expectation, CancellationToken ct)
+        ITwoCheckoutApi client, TwoCheckoutRefundTerms terms, CancellationToken ct)
     {
-        return await _paidOrders.FindAsync(client, expectation, ct)
+        return await _paidOrders.FindAsync(client, terms.Expectation, terms.RefNo, ct)
             ?? throw new InvalidOperationException(
                 "2Checkout: the payment has no single complete order that checks out, so it cannot be refunded.");
     }
