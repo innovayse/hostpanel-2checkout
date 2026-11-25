@@ -168,7 +168,7 @@ jobs:
           cp "$PROJECT_DIR/plugin.json" "dist/$PLUGIN_ID/"
           cp CHANGELOG.md "dist/$PLUGIN_ID/"
           mkdir -p "dist/$PLUGIN_ID/assets"
-          cp "$PROJECT_DIR/assets/icon.svg" "dist/$PLUGIN_ID/assets/"
+          cp "$PROJECT_DIR/assets/icon.png" "dist/$PLUGIN_ID/assets/"
           mkdir -p "dist/$PLUGIN_ID/screenshots"
           cp screenshots/*.webp "dist/$PLUGIN_ID/screenshots/"
           count=$(find "dist/$PLUGIN_ID" -type f | wc -l)
