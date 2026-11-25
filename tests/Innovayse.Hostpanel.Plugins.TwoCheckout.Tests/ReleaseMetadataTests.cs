@@ -84,6 +84,20 @@ public sealed class ReleaseMetadataTests
     }
 
     /// <summary>
+    /// The host range starts at 0.10.0 or later, the first host release that ships Hostpanel.Sdk 3.11.0: the
+    /// marketplace refuses a package whose minimum host is older than the host that ships the SDK it was built on.
+    /// </summary>
+    [Fact]
+    public void Manifest_TheMinimumHost_IsTheFirstHostThatShipsTheSdk()
+    {
+        using var manifest = PluginFiles.ReadManifest();
+        var minimum = Text(manifest, "minHostVersion");
+
+        Assert.NotNull(minimum);
+        Assert.True(Version.Parse(minimum) >= new Version(0, 10, 0), "minHostVersion must be at least 0.10.0.");
+    }
+
+    /// <summary>
     /// The manifest states its permissions: the list is present and holds only names the marketplace knows.
     /// </summary>
     [Fact]
