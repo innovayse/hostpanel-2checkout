@@ -243,7 +243,7 @@ src/Innovayse.Hostpanel.Plugins.TwoCheckout/
                      Exceptions/ (the vendor failure), Interfaces/ITwoCheckoutApi (the port)
   Infrastructure/    TwoCheckoutApiClient, request bodies, endpoints, Dtos/ (2Checkout JSON), Configuration/ (client options)
   plugin.json        the manifest shipped in the package
-  assets/icon.svg    the plugin icon named by "icon" in plugin.json (plain SVG, no script or external reference)
+  assets/icon.png    the plugin icon named by "icon" in plugin.json (the official square app icon, a PNG of at most 256 KiB)
 screenshots/   the cover and three screenshots the marketplace shows (WebP, 1600 by 1000, at most 2 MiB each), shipped in the package
 design/        the editable SVG source of each image (not packaged)
 tests/Innovayse.Hostpanel.Plugins.TwoCheckout.Tests/   mirrors src/, plus Architecture/ and Support/
@@ -267,7 +267,7 @@ The steps, the one-time setup and the marketplace upload are described in `rules
 2. Merge to `main` once `ci.yml` is green.
 3. Push the tag `vX.Y.Z` on the merged commit. `release.yml` checks the versions, builds and tests, waits for a reviewer to
    approve the `release` environment, signs `Innovayse.Hostpanel.Plugins.TwoCheckout.dll`, `plugin.json`, `CHANGELOG.md` and
-   `assets/icon.svg` and the `screenshots/` images, publishes `hostpanel-2checkout-X.Y.Z.zip` with its SHA-256 as a GitHub release and
+   `assets/icon.png` and the `screenshots/` images, publishes `hostpanel-2checkout-X.Y.Z.zip` with its SHA-256 as a GitHub release and
    uploads the same zip to the plugin marketplace. The plugin id `2checkout` must already exist under the official publisher.
 
 ## Decisions and what is not built
@@ -344,14 +344,12 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 
 ## Brand assets
 
-The 2Checkout name and logo belong to Verifone. The logo in `src/Innovayse.Hostpanel.Plugins.TwoCheckout/assets/icon.svg` and in the
-images under `design/` and `screenshots/` is the 2Checkout logo as published on the 2Checkout documentation site,
-`https://docs.2checkout.com/`, with its shapes and colours unchanged, used only to identify the integration. The icon is the stacked
-logo (`Structure=Stacked, Color=Positive.svg`), with only a role and a title added, and the images use the lined logo for a dark
-background (`Structure=Lined, Color=Negative.svg`). Source files:
-`https://2208865902-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FuOpE0pwQaikBOHcfkMgY%2Fsites%2Fsite_hKgds%2Ficon%2FyeAWrbO4Nhy9dwNsURC2%2FStructure%3DStacked%2C%20Color%3DPositive.svg?alt=media`
-and
-`https://2208865902-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FuOpE0pwQaikBOHcfkMgY%2Fsites%2Fsite_hKgds%2Flogo%2F1COTQkxs73ExpvU821Kz%2FStructure%3DLined%2C%20Color%3DNegative.svg?alt=media`.
+The 2Checkout name and logo belong to Verifone. The icon in `src/Innovayse.Hostpanel.Plugins.TwoCheckout/assets/icon.png` is the official
+square 2Checkout app icon, a PNG taken from the 2Checkout website and used unaltered, so it stays readable at small sizes and on dark
+backgrounds. The images under `design/` and `screenshots/` show the 2Checkout logo as published on the 2Checkout documentation site,
+`https://docs.2checkout.com/`, with its shapes and colours unchanged (the lined logo, `Structure=Lined, Color=Negative.svg`, for a dark
+background): `https://2208865902-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/organizations%2FuOpE0pwQaikBOHcfkMgY%2Fsites%2Fsite_hKgds%2Flogo%2F1COTQkxs73ExpvU821Kz%2FStructure%3DLined%2C%20Color%3DNegative.svg?alt=media`.
+All are used only to identify the integration.
 This plugin is made and published by Innovayse.
 
 ## Security

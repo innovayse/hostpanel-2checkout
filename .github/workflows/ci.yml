@@ -57,7 +57,7 @@ jobs:
           cp "$PROJECT_DIR/plugin.json" dist/2checkout/
           cp CHANGELOG.md dist/2checkout/
           mkdir -p dist/2checkout/assets
-          cp "$PROJECT_DIR/assets/icon.svg" dist/2checkout/assets/
+          cp "$PROJECT_DIR/assets/icon.png" dist/2checkout/assets/
           mkdir -p dist/2checkout/screenshots
           cp screenshots/*.webp dist/2checkout/screenshots/
           count=$(find dist/2checkout -type f | wc -l)
