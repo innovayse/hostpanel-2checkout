@@ -1,4 +1,5 @@
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Payment;
 using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
