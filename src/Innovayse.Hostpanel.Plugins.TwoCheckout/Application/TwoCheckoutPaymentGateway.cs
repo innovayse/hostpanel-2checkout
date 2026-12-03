@@ -108,12 +108,24 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
 
     /// <inheritdoc/>
     /// <remarks>
+    /// The plugin charges in the <c>currency</c> setting and in each currency of the <c>additional_currencies</c>
+    /// setting. The operator lists only currencies the 2Checkout account takes for checkout.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A currency setting is empty or names an unknown currency.</exception>
+    public bool AcceptsCurrency(string currencyNumeric)
+    {
+        return AcceptedCurrencies().Any(c => string.Equals(c.Numeric, currencyNumeric, StringComparison.Ordinal));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
     /// The payer's e-mail address, name, phone number, billing country and the language are put in the link as
     /// conveniences when they are usable; none is part of the signature, because 2Checkout does not sign them.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="instruction"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// The return address is not an absolute https address, or the order number cannot become an external reference.
+    /// The return address is not an absolute https address, the order number cannot become an external reference, or
+    /// the currency of the instruction is not one the plugin charges in.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// A setting needed to sign the link is missing or not understood.
@@ -133,7 +145,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         var reference = TwoCheckoutIdentifiers.ExternalReferenceFor(instruction.OrderNumber);
         var link = new TwoCheckoutBuyLink(
             ConfiguredMerchantCode(),
-            ConfiguredCurrency(),
+            ChargeCurrency(instruction),
             instruction.AmountMinor,
             TwoCheckoutProductNames.For(instruction.Description, instruction.OrderNumber),
             reference,
@@ -160,7 +172,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
 
-        var reading = await _paidOrders.ReadAsync(CreateClient(), Expect(gatewayOrderId), ct);
+        var reading = await _paidOrders.ReadAsync(CreateClient(), Expect(gatewayOrderId, AcceptedCurrencies()), ct);
         if (reading.PaidAnswerUnusable)
         {
             _logger.LogWarning(
@@ -185,7 +197,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         try
         {
             _ = ConfiguredMode();
-            _ = ConfiguredCurrency();
+            _ = AcceptedCurrencies();
             client = CreateClient();
         }
         catch (InvalidOperationException ex)
@@ -232,7 +244,8 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     {
         ValidateRefund(gatewayOrderId, amountMinor);
 
-        return await _refunds.RefundAsync(CreateClient(), RefundTermsFor(gatewayOrderId, amountMinor), ct);
+        var terms = RefundTermsFor(gatewayOrderId, amountMinor, ConfiguredCurrency());
+        return await _refunds.RefundAsync(CreateClient(), terms, ct);
     }
 
     /// <inheritdoc/>
@@ -269,7 +282,7 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// The amount of the instruction is not above zero.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
+    /// The currency of the instruction is not one this plugin knows, the refund id was used for another amount, an earlier attempt under it may have reached 2Checkout and is not
     /// released, the record kept for it is unreadable, another call has just started it, the store is full, the payment
     /// has no single complete order that checks out, or a setting is missing or not understood.
     /// </exception>
@@ -284,7 +297,11 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction.RefundId);
         ValidateRefund(instruction.GatewayOrderId, instruction.AmountMinor);
 
-        var terms = RefundTermsFor(instruction.GatewayOrderId, instruction.AmountMinor, instruction.TransactionId);
+        var terms = RefundTermsFor(
+            instruction.GatewayOrderId,
+            instruction.AmountMinor,
+            RefundCurrency(instruction),
+            instruction.TransactionId);
         return await _refunds.RefundAsync(CreateClient(), terms, instruction.RefundId, ct);
     }
 
@@ -338,16 +355,18 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// <summary>Reads what a refund is made of from the settings of this moment.</summary>
     /// <param name="gatewayOrderId">The external reference of the payment.</param>
     /// <param name="amountMinor">The amount in minor units.</param>
+    /// <param name="currency">The currency the refunded payment was charged in.</param>
     /// <param name="refNo">
     /// The reference number of the order the host recorded for the payment, or <see langword="null"/> when it holds
     /// none.
     /// </param>
     /// <returns>The terms of the refund.</returns>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
-    private TwoCheckoutRefundTerms RefundTermsFor(string gatewayOrderId, long amountMinor, string? refNo = null)
+    private TwoCheckoutRefundTerms RefundTermsFor(
+        string gatewayOrderId, long amountMinor, TwoCheckoutCurrency currency, string? refNo = null)
     {
         return new TwoCheckoutRefundTerms(
-            Expect(gatewayOrderId),
+            Expect(gatewayOrderId, [currency]),
             amountMinor,
             ConfiguredRefundReason(),
             GetConfig(TwoCheckoutConfigKeys.RefundReleaseEntries),
@@ -358,15 +377,16 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
     /// Builds what an order must be to count as the payment of a gateway order id, under the settings of this moment.
     /// </summary>
     /// <param name="gatewayOrderId">The external reference of the payment.</param>
+    /// <param name="currencies">The currencies the order may have been paid in.</param>
     /// <returns>The expectation.</returns>
     /// <exception cref="InvalidOperationException">A setting is missing or not understood.</exception>
-    private TwoCheckoutExpectation Expect(string gatewayOrderId)
+    private TwoCheckoutExpectation Expect(string gatewayOrderId, IReadOnlyList<TwoCheckoutCurrency> currencies)
     {
         return new TwoCheckoutExpectation(
             gatewayOrderId,
             ConfiguredMerchantCode(),
             ConfiguredMode(),
-            ConfiguredCurrency());
+            currencies);
     }
 
     /// <summary>
@@ -430,6 +450,63 @@ public sealed class TwoCheckoutPaymentGateway : PaymentGatewayBase, IPaymentPlug
         var alpha = Require(TwoCheckoutConfigKeys.Currency);
         return TwoCheckoutCurrencies.FromAlpha(alpha)
             ?? throw new InvalidOperationException($"2Checkout: '{alpha}' is not a currency this plugin charges in.");
+    }
+
+    /// <summary>
+    /// Reads every currency the plugin charges in: the <c>currency</c> setting first, then the
+    /// <c>additional_currencies</c> setting. An entry that is not a currency of this plugin is refused like a wrong
+    /// value, so a typo never silently narrows what is charged.
+    /// </summary>
+    /// <returns>The currencies, the default one first, without repeats.</returns>
+    /// <exception cref="InvalidOperationException">A currency setting is empty or names an unknown currency.</exception>
+    private IReadOnlyList<TwoCheckoutCurrency> AcceptedCurrencies()
+    {
+        var additional = TwoCheckoutCurrencies.ParseList(
+            GetConfig(TwoCheckoutConfigKeys.AdditionalCurrencies), out var unknown);
+        if (unknown is not null)
+        {
+            throw new InvalidOperationException(
+                $"2Checkout: '{unknown}' in the '{TwoCheckoutConfigKeys.AdditionalCurrencies}' setting is not a "
+                + "currency this plugin charges in.");
+        }
+
+        var configured = ConfiguredCurrency();
+        return [configured, .. additional.Where(c => c != configured)];
+    }
+
+    /// <summary>Picks the currency a payment is charged in: the one the host sent, else the configured one.</summary>
+    /// <param name="instruction">The payment instruction.</param>
+    /// <returns>The currency of the buy link.</returns>
+    /// <exception cref="ArgumentException">The instruction names a currency the plugin does not charge in.</exception>
+    /// <exception cref="InvalidOperationException">A currency setting is empty or names an unknown currency.</exception>
+    private TwoCheckoutCurrency ChargeCurrency(PaymentInstruction instruction)
+    {
+        // A null currency is a host older than SDK 3.19.0, which only sends invoices in CurrencyCode.
+        if (instruction.Currency is null)
+        {
+            return ConfiguredCurrency();
+        }
+
+        return AcceptedCurrencies().FirstOrDefault(c => c.Numeric == instruction.Currency)
+            ?? throw new ArgumentException("The invoice currency is not one this plugin charges in.", nameof(instruction));
+    }
+
+    /// <summary>
+    /// Picks the currency a refunded payment was charged in. A currency the operator has since removed from the
+    /// settings is still honoured, because the order is checked to carry exactly that currency.
+    /// </summary>
+    /// <param name="instruction">The refund instruction.</param>
+    /// <returns>The currency of the refund.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The instruction names a currency this plugin does not know, or the currency setting is empty or wrong.
+    /// </exception>
+    private TwoCheckoutCurrency RefundCurrency(RefundInstruction instruction)
+    {
+        // A null currency is a host older than SDK 3.19.0, whose amounts are in CurrencyCode.
+        return instruction.Currency is null
+            ? ConfiguredCurrency()
+            : TwoCheckoutCurrencies.FromNumeric(instruction.Currency)
+                ?? throw new InvalidOperationException("2Checkout: the refunded payment's currency is not one this plugin knows.");
     }
 
     /// <summary>Reads the <c>refund_reason</c> setting, defaulting to the platform reason <c>Other</c>.</summary>

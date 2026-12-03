@@ -19,6 +19,12 @@ internal static class TwoCheckoutConfigKeys
     public const string Currency = "currency";
 
     /// <summary>
+    /// The further alphabetic ISO 4217 currencies, comma separated, the plugin charges in next to
+    /// <see cref="Currency"/>; empty means none.
+    /// </summary>
+    public const string AdditionalCurrencies = "additional_currencies";
+
+    /// <summary>
     /// The refund reason sent with every refund; one of the reasons defined in the 2Checkout account.
     /// </summary>
     public const string RefundReason = "refund_reason";

@@ -31,7 +31,8 @@ internal sealed class TwoCheckoutPaidOrders
 
     /// <summary>
     /// Reads the status of a payment. A payment found paid has the reference number of its order kept, so a later read
-    /// does not depend on how far back the search reaches.
+    /// does not depend on how far back the search reaches. A payment kept as paid whose orders now read as canceled or
+    /// reversed is reported as <see cref="GatewayPaymentState.Reversed"/>.
     /// </summary>
     /// <param name="client">The client of 2Checkout.</param>
     /// <param name="expectation">What an order must be to count as the payment.</param>
@@ -48,6 +49,15 @@ internal sealed class TwoCheckoutPaidOrders
         if (reading is { Status: { State: GatewayPaymentState.Paid, TransactionId: { } refNo } })
         {
             await KeepAsync(expectation.ExternalReference, refNo, ct);
+        }
+
+        // The orders now read as canceled or reversed. When an earlier read saw this payment paid, 2Checkout took the
+        // payment back (a fraud review or a late failure) rather than never completing it, which is a reversal.
+        if (reading.Status.State == GatewayPaymentState.Declined
+            && await _ledger.FindAsync(expectation.ExternalReference, ct) is not null)
+        {
+            var reversed = new GatewayPaymentStatus(GatewayPaymentState.Reversed, null, reading.Status.RawStatus);
+            return reading with { Status = reversed };
         }
 
         return reading;

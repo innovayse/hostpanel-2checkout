@@ -19,7 +19,7 @@ public sealed class TwoCheckoutExpectationTests
     /// <returns>The expectation.</returns>
     private static TwoCheckoutExpectation Expect(TwoCheckoutMode mode = TwoCheckoutMode.Test)
     {
-        return new TwoCheckoutExpectation(Reference, "TESTMERCH", mode, Dollars);
+        return new TwoCheckoutExpectation(Reference, "TESTMERCH", mode, [Dollars]);
     }
 
     /// <summary>Builds an order that satisfies the test mode expectation.</summary>
@@ -38,7 +38,7 @@ public sealed class TwoCheckoutExpectationTests
     {
         var paid = Expect().Trust(Good());
 
-        Assert.Equal(new TwoCheckoutPaidOrder("42", 1050), paid);
+        Assert.Equal(new TwoCheckoutPaidOrder("42", 1050, Dollars), paid);
     }
 
     /// <summary>

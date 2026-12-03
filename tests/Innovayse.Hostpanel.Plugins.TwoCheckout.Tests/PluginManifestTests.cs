@@ -50,6 +50,7 @@ public sealed class PluginManifestTests
         Assert.Equal(TwoCheckoutPaymentGateway.PluginId, manifest.Id);
         Assert.Matches("^[a-z0-9-]{1,64}$", manifest.Id);
         Assert.Equal("1.0", manifest.SdkVersion);
+        Assert.Equal("3.19.0", manifest.SdkPackageVersion);
         Assert.True(manifest.ShowInIntegrations);
     }
 
@@ -144,6 +145,8 @@ public sealed class PluginManifestTests
         Assert.Equal("test", mode.Default);
 
         Assert.Equal(PluginSettingType.Select, settings[TwoCheckoutConfigKeys.Currency].Type);
+        Assert.Equal(PluginSettingType.Text, settings[TwoCheckoutConfigKeys.AdditionalCurrencies].Type);
+        Assert.False(settings[TwoCheckoutConfigKeys.AdditionalCurrencies].Required);
     }
 
     /// <summary>Every setting key the code reads is declared, and nothing is declared that the code ignores.</summary>
@@ -158,6 +161,7 @@ public sealed class PluginManifestTests
             TwoCheckoutConfigKeys.SecretWord,
             TwoCheckoutConfigKeys.SecretKey,
             TwoCheckoutConfigKeys.Currency,
+            TwoCheckoutConfigKeys.AdditionalCurrencies,
             TwoCheckoutConfigKeys.RefundReason,
             TwoCheckoutConfigKeys.RefundReleaseEntries,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
