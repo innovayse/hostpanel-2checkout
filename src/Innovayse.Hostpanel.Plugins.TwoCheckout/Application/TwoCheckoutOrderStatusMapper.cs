@@ -39,7 +39,7 @@ internal static class TwoCheckoutOrderStatusMapper
                     paid.RefNo,
                     completeStatus,
                     paid.AmountMinor,
-                    expectation.Currency.Numeric);
+                    paid.Currency.Numeric);
                 return new TwoCheckoutStatusReading(paidStatus, false);
             }
 

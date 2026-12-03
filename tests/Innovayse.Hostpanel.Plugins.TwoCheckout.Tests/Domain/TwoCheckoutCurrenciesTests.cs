@@ -19,6 +19,47 @@ public sealed class TwoCheckoutCurrenciesTests
         Assert.Equal(numeric, TwoCheckoutCurrencies.FromAlpha(alpha)?.Numeric);
     }
 
+    /// <summary>A currency is found by its numeric code, and an unknown or missing code finds nothing.</summary>
+    [Fact]
+    public void FromNumeric_KnownAndUnknownCodes()
+    {
+        Assert.Equal("EUR", TwoCheckoutCurrencies.FromNumeric("978")?.Alpha);
+        Assert.Null(TwoCheckoutCurrencies.FromNumeric("999"));
+        Assert.Null(TwoCheckoutCurrencies.FromNumeric(null));
+    }
+
+    /// <summary>A list is read in the order written, without repeats, in any case and with spaces around entries.</summary>
+    [Fact]
+    public void ParseList_ReadsEntriesInOrderWithoutRepeats()
+    {
+        var list = TwoCheckoutCurrencies.ParseList(" eur, GBP ,,EUR", out var unknown);
+
+        Assert.Null(unknown);
+        Assert.Equal(new[] { "EUR", "GBP" }, list.Select(c => c.Alpha).ToArray());
+    }
+
+    /// <summary>An empty or missing list is an empty list, not an error.</summary>
+    /// <param name="text">The setting text.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ,  ")]
+    public void ParseList_Empty_IsEmpty(string? text)
+    {
+        Assert.Empty(TwoCheckoutCurrencies.ParseList(text, out var unknown));
+        Assert.Null(unknown);
+    }
+
+    /// <summary>One unknown entry refuses the whole list and names that entry.</summary>
+    [Fact]
+    public void ParseList_UnknownEntry_RefusesTheList()
+    {
+        var list = TwoCheckoutCurrencies.ParseList("EUR, XXX", out var unknown);
+
+        Assert.Empty(list);
+        Assert.Equal("XXX", unknown);
+    }
+
     /// <summary>A code the plugin does not charge in, an empty one and a missing one find nothing.</summary>
     /// <param name="alpha">The code as given.</param>
     [Theory]

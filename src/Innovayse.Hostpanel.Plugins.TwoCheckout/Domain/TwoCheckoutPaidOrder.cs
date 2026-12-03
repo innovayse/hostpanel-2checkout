@@ -5,4 +5,5 @@ namespace Innovayse.Hostpanel.Plugins.TwoCheckout.Domain;
 /// </summary>
 /// <param name="RefNo">The 2Checkout reference number of the order.</param>
 /// <param name="AmountMinor">The amount the order is worth, in minor units; always above zero.</param>
-internal sealed record TwoCheckoutPaidOrder(string RefNo, long AmountMinor);
+/// <param name="Currency">The currency the order was paid in, which <paramref name="AmountMinor"/> is counted in.</param>
+internal sealed record TwoCheckoutPaidOrder(string RefNo, long AmountMinor, TwoCheckoutCurrency Currency);

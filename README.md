@@ -10,7 +10,7 @@ invoice on the hosted checkout of 2Checkout (Verifone); the plugin reports the p
 an external plugin: a separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `2checkout`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -37,7 +37,8 @@ Configured on the Integrations page after installing the plugin.
 | `merchant_code` | text | yes | The merchant code of the account, from Integrations, Webhooks and API in the 2Checkout control panel. One to 64 letters, digits, dots, hyphens or underscores. |
 | `secret_word` | secret | yes | The buy link secret word. It signs the buy links and is never part of a link. Stored encrypted by the host and never logged. |
 | `secret_key` | secret | yes | The secret key of the REST API. It authenticates the status and refund calls. Stored encrypted by the host and never logged. |
-| `currency` | select (30 currencies) | yes | The one currency the plugin charges in. An empty value is refused like a wrong one; there is no default currency. The host offers 2Checkout only for invoices in this currency. |
+| `currency` | select (30 currencies) | yes | The currency the plugin charges in by default. An empty value is refused like a wrong one; there is no default currency. |
+| `additional_currencies` | text | no | Further currencies to charge in, three letter codes separated by commas (for example `EUR, GBP`). List only currencies your 2Checkout account takes for checkout. An unknown code is refused like a wrong value. The host offers 2Checkout for an invoice in the default currency or any listed one, and the buy link and the order check use the invoice currency (`PaymentInstruction.Currency`, SDK 3.19.0). |
 | `refund_reason` | text | no | The reason sent with every refund. It must be one of the refund reasons of the account. Defaults to `Other`. |
 | `refund_release_entries` | text area | no | Attempts of a refund that an administrator checked in the 2Checkout account and found not refunded there, one entry per line, written `refund-id@attempt` exactly as the error message shows it. A refund whose earlier attempt is recorded as started is sent again only when that attempt is listed. See "A refund that is stuck" below. |
 
@@ -102,7 +103,7 @@ A status is `Paid` only when all of this holds for the single `COMPLETE` order:
 - its merchant code is the configured one;
 - `TestOrder` is true in test mode and false in live mode (an order that does not say is refused), and the search asks for test
   orders only, or real orders only, to match;
-- it was paid in the configured currency;
+- it was paid in the default currency or one of the additional currencies (a refund uses the currency the host names for the refunded payment);
 - `NetDiscountedPrice`, the order value without tax and after discounts, is a positive amount that fits the currency without
   rounding. That amount and the currency are what the host compares with its invoice.
 
@@ -282,9 +283,17 @@ The steps, the one-time setup and the marketplace upload are described in `rules
 - **The IPN only prompts a read, and the License Change Notification and fraud or dispute events are not built.** The SDK gives
   a callback no way to settle a payment and has no held or dispute state, so a notification can only make the host read an order
   sooner, and the status read stays the one place that decides.
-- **More than one currency is not built.** It needs a currency on `PaymentInstruction`, an SDK change.
-- **Saved methods for renewals are not built.** They need a first payment that stores the method and a charge by the
-  reference of an earlier order, and the exact calls and their scope cannot be settled without a live account.
+- **More than one currency is built** on `PaymentInstruction.Currency` and `RefundInstruction.Currency` (SDK 3.19.0): the default
+  currency plus the `additional_currencies` setting. A host older than 3.19.0 sends no currency and the default one is used.
+- **A reversed payment is reported.** When a status read first saw a payment paid (the plugin keeps its order number) and the
+  orders now read as canceled or reversed, the status is `Reversed` and the host reopens the invoice after its own read. A
+  chargeback does not change the order status in the REST API (2Checkout reports it in the notification fields
+  `CHARGEBACK_RESOLUTION` and `CHARGEBACK_REASON_CODE`, with the order still `COMPLETE`), and a refund made in the 2Checkout
+  control panel shows as `REFUND`, so neither is detected; the plugin does not guess them.
+- **Saved methods for renewals are not built, and cannot be built cleanly.** A ConvertPlus buy link never hands the plugin a
+  stored payment method; a charge by a previous order (`PREVIOUS_ORDER`) goes through the JSON-RPC order API with full billing
+  details and the payer's IP, and needs the account's recurring setup. That is a second integration, not a variation of this
+  one, and cannot be proved without a live account.
 - **The signature that 2Checkout appends to the return address is not verified.** The order lookup decides the status, so
   it would add little.
 
@@ -340,7 +349,7 @@ plugin was written without a 2Checkout account. Confirm it with test orders befo
 - `GET /rest/6.0/orders/{RefNo}/` answers one order in the same shape as an item of the search, and answers 404 for a
   reference number it does not know. `GET /rest/6.0/orders/?Limit=1` answers an order list for valid credentials and 401
   or 403 for refused ones.
-- Every currency in the `currency` setting is accepted by your account for checkout, with two decimal places except the yen.
+- Every currency in the `currency` and `additional_currencies` settings is accepted by your account for checkout, with two decimal places except the yen.
 
 ## Brand assets
 

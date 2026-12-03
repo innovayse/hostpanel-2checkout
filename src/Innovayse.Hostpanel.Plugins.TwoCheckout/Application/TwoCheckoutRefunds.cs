@@ -52,7 +52,7 @@ internal sealed class TwoCheckoutRefunds
     public async Task<string> RefundAsync(ITwoCheckoutApi client, TwoCheckoutRefundTerms terms, CancellationToken ct)
     {
         var paid = await FindRefundableOrderAsync(client, terms, ct);
-        await client.RefundOrderAsync(paid.RefNo, terms.AmountMinor, terms.Expectation.Currency, terms.Reason, ct);
+        await client.RefundOrderAsync(paid.RefNo, terms.AmountMinor, paid.Currency, terms.Reason, ct);
         return TwoCheckoutRefundJournal.ReferenceFor(paid.RefNo, TwoCheckoutRefundJournal.NewRefundId());
     }
 
@@ -130,7 +130,7 @@ internal sealed class TwoCheckoutRefunds
         try
         {
             await client.RefundOrderAsync(
-                paid.RefNo, terms.AmountMinor, terms.Expectation.Currency, terms.Reason, ct);
+                paid.RefNo, terms.AmountMinor, paid.Currency, terms.Reason, ct);
         }
         catch (TwoCheckoutApiException ex) when (ex.IsDefiniteRefusal)
         {

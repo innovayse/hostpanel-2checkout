@@ -42,6 +42,46 @@ internal static class TwoCheckoutCurrencies
         new("ZAR", "710"),
     ];
 
+    /// <summary>Finds a currency by its ISO 4217 numeric code.</summary>
+    /// <param name="numeric">The code, for example <c>840</c>; may be <see langword="null"/>.</param>
+    /// <returns>The currency, or <see langword="null"/> when this plugin does not charge in it.</returns>
+    public static TwoCheckoutCurrency? FromNumeric(string? numeric)
+    {
+        return All.FirstOrDefault(c => string.Equals(c.Numeric, numeric, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Reads a comma separated list of alphabetic currency codes, as the <c>additional_currencies</c> setting holds it.
+    /// An empty text is an empty list; a code that is not a currency of this plugin refuses the whole list, so a typo
+    /// never silently narrows what is charged.
+    /// </summary>
+    /// <param name="text">The setting text; may be <see langword="null"/>.</param>
+    /// <param name="unknown">The first entry that is not a currency of this plugin, or <see langword="null"/>.</param>
+    /// <returns>The currencies without repeats, in the order written; empty when an entry is unknown.</returns>
+    public static IReadOnlyList<TwoCheckoutCurrency> ParseList(string? text, out string? unknown)
+    {
+        unknown = null;
+        var found = new List<TwoCheckoutCurrency>();
+        var entries = (text ?? string.Empty).Split(
+            ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        foreach (var entry in entries)
+        {
+            var currency = FromAlpha(entry);
+            if (currency is null)
+            {
+                unknown = entry;
+                return [];
+            }
+
+            if (!found.Contains(currency))
+            {
+                found.Add(currency);
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>Finds a currency by its alphabetic code.</summary>
     /// <param name="alpha">The code, in any case; may be <see langword="null"/>.</param>
     /// <returns>The currency, or <see langword="null"/> when this plugin does not charge in it.</returns>

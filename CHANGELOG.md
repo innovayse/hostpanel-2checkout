@@ -4,6 +4,24 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0]
+
+### Added
+
+- More than one currency. The new `additional_currencies` setting lists further currencies (three letter codes, comma separated)
+  next to `currency`. The plugin accepts an invoice in any of them (`AcceptsCurrency`), builds the buy link in the invoice
+  currency (`PaymentInstruction.Currency`), reads a paid order in any accepted currency and reports that currency to the host, and
+  refunds in the currency the host names (`RefundInstruction.Currency`). An unknown entry is refused like a wrong value. A host
+  older than 3.19.0 sends no currency, and the default one is used.
+- A payment that an earlier read saw paid and whose orders now read as canceled or reversed is reported as
+  `GatewayPaymentState.Reversed`, so the host can reopen the invoice.
+
+### Changed
+
+- The plugin is built on `Hostpanel.Sdk` 3.19.0; `sdkPackageVersion` is 3.19.0 and `minHostVersion` is 0.12.0, the first host
+  release that uses these members.
+- The README records why saved methods, chargeback detection and the check of the return signature are not built.
+
 ## [1.3.2]
 
 ### Fixed

@@ -84,7 +84,7 @@ public sealed class ReleaseMetadataTests
     }
 
     /// <summary>
-    /// The host range starts at 0.10.0 or later, the first host release that ships Hostpanel.Sdk 3.11.0: the
+    /// The host range starts at 0.12.0 or later, the first host release that ships Hostpanel.Sdk 3.19.0: the
     /// marketplace refuses a package whose minimum host is older than the host that ships the SDK it was built on.
     /// </summary>
     [Fact]
@@ -94,7 +94,7 @@ public sealed class ReleaseMetadataTests
         var minimum = Text(manifest, "minHostVersion");
 
         Assert.NotNull(minimum);
-        Assert.True(Version.Parse(minimum) >= new Version(0, 10, 0), "minHostVersion must be at least 0.10.0.");
+        Assert.True(Version.Parse(minimum) >= new Version(0, 12, 0), "minHostVersion must be at least 0.12.0.");
     }
 
     /// <summary>
