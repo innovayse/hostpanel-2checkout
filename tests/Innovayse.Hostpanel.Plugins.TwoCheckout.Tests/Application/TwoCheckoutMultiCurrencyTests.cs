@@ -178,13 +178,13 @@ public sealed class TwoCheckoutMultiCurrencyTests
         var harness = new GatewayHarness();
         harness.Handler.Reply(
             HttpMethod.Get, TwoCheckoutSamples.OrdersPath, HttpStatusCode.OK, TwoCheckoutSamples.List(TwoCheckoutSamples.Order()));
-        var first = await harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, CancellationToken.None);
         harness.Handler.Reply(
             HttpMethod.Get,
             TwoCheckoutSamples.OrdersPath,
             HttpStatusCode.OK,
             TwoCheckoutSamples.List(TwoCheckoutSamples.Order(status: "REVERSED")));
 
+        var first = await harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, CancellationToken.None);
         var second = await harness.Gateway.GetStatusAsync(TwoCheckoutSamples.Reference, CancellationToken.None);
 
         Assert.Equal(GatewayPaymentState.Paid, first.State);
